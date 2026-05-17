@@ -2,9 +2,9 @@ import os from 'os';
 import path from 'path';
 
 export const CONFIG = {
-  PORT:             parseInt(process.env.PORT, 10)            || 4000,
+  get PORT()             { return parseInt(process.env.PORT, 10) || 4000; },
   FUNCTION_INTERVAL: 5000,
-  SCREENSHOTS_PATH: process.env.SCREENSHOTS_PATH              || null,
+  get SCREENSHOTS_PATH() { return process.env.SCREENSHOTS_PATH || null; },
   UPLOAD_DIR: path.join(process.cwd(), 'uploads'),
   MAX_FILE_SIZE: 10 * 1024 * 1024,
   ALLOWED_IMAGE_TYPES: /jpeg|jpg|png|gif|bmp|webp/,
