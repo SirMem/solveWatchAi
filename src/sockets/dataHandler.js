@@ -105,6 +105,7 @@ class DataHandler extends EventEmitter {
     socket.on('speaker_id_unavailable',    (data) => this.handleSpeakerIdUnavailable(data));
     socket.on('set_stt_model', (data) => this.handleSetSttModel(socket, data));
     socket.on('set_answer_mode', (data) => this.handleSetAnswerMode(socket, data));
+    socket.on('set_language', (data) => this.handleSetLanguage(socket, data));
     socket.on('get_settings', () => this.handleGetSettings(socket));
     socket.on('set_hud_opacity', (data) => this.handleSetHudOpacity(data));
     socket.on('set_vad_config', (data) => this.handleSetVadConfig(socket, data));
@@ -741,6 +742,15 @@ class DataHandler extends EventEmitter {
     this.emitToSocket(socket, 'answer_mode_updated', { mode });
   }
 
+  handleSetLanguage(socket, data) {
+    const { language } = data || {};
+    if (!language) return;
+    aiService.setLanguage(language);
+    log.info('Language changed', { language });
+    logEvent('language_changed', 'INFO', { module: 'DataHandler', language });
+    this.emitToSocket(socket, 'language_updated', { language });
+  }
+
   async handleGetSettings(socket) {
     let sttModel = 'small';
     try {
@@ -754,7 +764,8 @@ class DataHandler extends EventEmitter {
     }
     const answerMode = aiService._answerMode || aiService.config?.answer_mode || 'auto';
     const enabledProviders = aiService.config?.enabled || aiService.config?.order || [];
-    this.emitToSocket(socket, 'settings_state', { sttModel, answerMode, enabledProviders });
+    const language = aiService._language || 'kotlin';
+    this.emitToSocket(socket, 'settings_state', { sttModel, answerMode, enabledProviders, language });
   }
 
   async handleSetVadConfig(socket, data) {

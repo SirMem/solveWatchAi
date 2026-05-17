@@ -189,6 +189,23 @@
     .nav-btn:hover:not(:disabled) { background: rgba(60, 65, 90, 0.9); color: #e2e8f0; }
     .nav-btn:disabled { opacity: 0.2; cursor: not-allowed; }
 
+    .lang-select {
+      height: 22px;
+      border-radius: 4px;
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      background: rgba(30, 32, 44, 0.8);
+      color: #64748b;
+      font-size: 11px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      cursor: pointer;
+      padding: 0 4px;
+      outline: none;
+      max-width: 90px;
+      transition: border-color 0.12s, color 0.12s;
+    }
+    .lang-select:hover { border-color: rgba(148, 163, 184, 0.5); color: #e2e8f0; }
+    .lang-select option { background: #1e2030; color: #e2e8f0; }
+
     /* New answer available while viewing an older question */
     .nav-btn.new-answer {
       background: rgba(34, 197, 94, 0.15);
@@ -542,9 +559,27 @@
     <!-- Live transcription strip -->
     <div class="live-strip" id="liveStrip">No real-time transcription</div>
 
-    <!-- Nav bar: Q counter + ← → -->
+    <!-- Nav bar: Q counter + language selector + ← → -->
     <div class="nav-bar">
       <span class="nav-counter" id="navCounter">—</span>
+      <select class="lang-select" id="langSelect">
+        <option value="kotlin">Kotlin</option>
+        <option value="java">Java</option>
+        <option value="python3">Python 3</option>
+        <option value="cpp">C++</option>
+        <option value="c">C</option>
+        <option value="javascript">JavaScript</option>
+        <option value="typescript">TypeScript</option>
+        <option value="go">Go</option>
+        <option value="rust">Rust</option>
+        <option value="swift">Swift</option>
+        <option value="csharp">C#</option>
+        <option value="scala">Scala</option>
+        <option value="ruby">Ruby</option>
+        <option value="php">PHP</option>
+        <option value="haskell">Haskell</option>
+        <option value="sql">SQL</option>
+      </select>
       <button class="nav-btn" id="btnPrev" disabled>←</button>
       <button class="nav-btn" id="btnNext" disabled>→</button>
     </div>
@@ -587,6 +622,7 @@
     const btnTheory   = document.getElementById('btnTheory');
     const btnCoding   = document.getElementById('btnCoding');
     const actionStatus = document.getElementById('actionStatus');
+    const langSelect  = document.getElementById('langSelect');
 
     let currentMessageId = null;
     let countdownInterval = null;
@@ -607,6 +643,23 @@
       const saved = localStorage.getItem('hud_opacity');
       if (saved !== null) applyOpacity(parseInt(saved));
     } catch {}
+
+    // ── Language selector ────────────────────────────────────────────
+    function applyLanguage(lang) {
+      if (!lang) return;
+      langSelect.value = lang;
+      try { localStorage.setItem('hud_language', lang); } catch {}
+    }
+    try {
+      const savedLang = localStorage.getItem('hud_language');
+      if (savedLang) langSelect.value = savedLang;
+    } catch {}
+
+    langSelect.addEventListener('change', () => {
+      const lang = langSelect.value;
+      try { localStorage.setItem('hud_language', lang); } catch {}
+      socket.emit('set_language', { language: lang });
+    });
 
     // ── Clock ────────────────────────────────────────────────────────
     function updateClock() {
@@ -812,7 +865,14 @@
     // ── Socket ────────────────────────────────────────────────────────
     const socket = io(socketUrl + '/data-updates', { transports: ['websocket'] });
 
-    socket.on('connect',       () => setConnectionStatus(true,  'Connected'));
+    socket.on('connect', () => {
+      setConnectionStatus(true, 'Connected');
+      // Re-apply saved language so backend stays in sync after reconnect
+      try {
+        const savedLang = localStorage.getItem('hud_language');
+        if (savedLang) socket.emit('set_language', { language: savedLang });
+      } catch {}
+    });
     socket.on('disconnect',    () => setConnectionStatus(false, 'Disconnected'));
     socket.on('connect_error', () => setConnectionStatus(false, 'Error'));
 
@@ -822,6 +882,8 @@
     });
 
     socket.on('listen_state_changed', (data) => setListening(!!data.listening));
+    socket.on('settings_state', (data) => { if (data?.language) applyLanguage(data.language); });
+    socket.on('language_updated', (data) => { if (data?.language) applyLanguage(data.language); });
 
 
     // Confidence-weighted live strip — committed words bright, tentative dim.

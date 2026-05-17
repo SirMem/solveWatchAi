@@ -112,9 +112,17 @@ function _providerLogLevel(err) {
   return (s >= 400 && s < 500 && s !== 429) ? 'error' : 'warn';
 }
 
+const LANGUAGE_DISPLAY_NAMES = {
+  java: 'Java', kotlin: 'Kotlin', python3: 'Python 3', cpp: 'C++', c: 'C',
+  javascript: 'JavaScript', typescript: 'TypeScript', go: 'Go', rust: 'Rust',
+  swift: 'Swift', csharp: 'C#', scala: 'Scala', ruby: 'Ruby', php: 'PHP',
+  haskell: 'Haskell', sql: 'SQL',
+};
+
 class AIService {
   constructor() {
     this.config = null;
+    this._language = 'kotlin';
     this.loadConfig();
 
     // Track failed providers: { providerId -> { failedAt, failures } }
@@ -242,25 +250,25 @@ class AIService {
 
   readPromptFromFile(promptType = 'system') {
     const cached = this._promptCache.get(promptType);
-    if (cached) return cached;
-    log.warn(`Prompt type "${promptType}" not in cache, using default`);
-    return 'Analyze this screenshot text and provide insights';
+    const base = cached || 'Analyze this screenshot text and provide insights';
+    if (!cached) log.warn(`Prompt type "${promptType}" not in cache, using default`);
+    return base + this._getLanguageSuffix();
   }
 
   readContextPromptFromFile(context, promptType = 'context') {
     const cached = this._promptCache.get(promptType);
     if (cached) {
-      return cached.replace('{CONTEXT}', context || 'No previous context available');
+      return cached.replace('{CONTEXT}', context || 'No previous context available') + this._getLanguageSuffix();
     }
     log.warn(`Context prompt type "${promptType}" not in cache, using default`);
-    return `Previous context:\n${context}\n\nAnalyze this screenshot text and provide insights`;
+    return `Previous context:\n${context}\n\nAnalyze this screenshot text and provide insights` + this._getLanguageSuffix();
   }
 
   readTranscriptionPromptFromFile(promptType = 'transcription') {
     const cached = this._promptCache.get(promptType);
-    if (cached) return cached;
-    log.warn(`Transcription prompt type "${promptType}" not in cache, using default`);
-    return 'Identify the coding interview question from this transcription and provide a complete solution.';
+    const base = cached || 'Identify the coding interview question from this transcription and provide a complete solution.';
+    if (!cached) log.warn(`Transcription prompt type "${promptType}" not in cache, using default`);
+    return base + this._getLanguageSuffix();
   }
 
   /**
@@ -875,6 +883,18 @@ Question: ${question}`;
   setAnswerMode(mode) {
     this._answerMode = mode;
     log.info(`Answer mode set to: ${mode}`);
+  }
+
+  setLanguage(lang) {
+    this._language = lang || 'kotlin';
+    log.info(`Language set to: ${this._language}`);
+  }
+
+  _getLanguageSuffix() {
+    const lang = this._language;
+    if (!lang || lang === 'auto') return '';
+    const display = LANGUAGE_DISPLAY_NAMES[lang] || lang;
+    return `\n\nProvide all code solutions in ${display}.`;
   }
 
   async *answerInterviewQuestion(questionText, transcriptContext = '', memoryContext = '') {
