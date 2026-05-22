@@ -373,13 +373,12 @@ wait_for_port() {
 }
 
 # ── 1. Node.js backend ────────────────────────────────────────────────────────
-# Structured events go to Grafana Cloud via OTel. Console output is suppressed.
 log "Starting Node.js backend (port $NODE_PORT)..."
 _NODE_TDBG="0"; $TELEMETRY_DEBUG_MODE && _NODE_TDBG="1"
 TELEMETRY_DEBUG="$_NODE_TDBG" node src/server.js >/dev/null 2>&1 &
 NODE_PID=$!
 PIDS+=("$NODE_PID")
-wait_for_port "$NODE_PORT" "Node.js backend" "(see Grafana Cloud)"
+wait_for_port "$NODE_PORT" "Node.js backend" "logs/app.jsonl"
 
 # ── 2. Python transcriber ─────────────────────────────────────────────────────
 TRANSCRIBER_DIR="$SCRIPT_DIR/transcriber"

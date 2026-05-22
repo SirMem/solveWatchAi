@@ -1,5 +1,5 @@
 import ocrService from './ocr.service.js';
-import aiService, { aiCostUSD } from './ai.service.js';
+import aiService from './ai.service.js';
 import dotenv from 'dotenv';
 import logger from '../utils/logger.js';
 import { recordHistogram, addCounter } from '../utils/telemetry.js';
@@ -160,14 +160,12 @@ class ImageProcessingService {
       recordHistogram('ai_ttft_ms',  aiDuration, { provider, model, flow: 'screenshot' });
       recordHistogram('ai_total_ms', aiDuration, { provider, model, flow: 'screenshot' });
 
-      // AI observability — tokens + cost
+      // AI observability — tokens
       const inputTokens  = gptResponse.usage?.input_tokens  || 0;
       const outputTokens = gptResponse.usage?.output_tokens || 0;
-      const costUsd      = aiCostUSD(model, inputTokens, outputTokens);
       const tokenLabels  = { provider, model, flow: 'screenshot' };
       addCounter('ai_input_tokens_total',  inputTokens,  tokenLabels);
       addCounter('ai_output_tokens_total', outputTokens, tokenLabels);
-      addCounter('ai_cost_usd_total',      costUsd,      tokenLabels);
 
       // Generate messageId for this processing
       const messageId = `msg-${Date.now()}-${Math.random()
@@ -235,7 +233,6 @@ class ImageProcessingService {
         provider,
         model,
         latency_ms: totalDuration,
-        cost_usd:   costUsd,
       });
 
       const processedItem = {
