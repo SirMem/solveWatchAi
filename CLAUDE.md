@@ -22,40 +22,23 @@ Only after both are done should you run `gh pr create`. Pass the full filled-out
 
 ---
 
-## Code Exploration — Two Graph Tools Available, Pick the Right One
+## Code Exploration — graphify FIRST, Always
 
-This repo has **both** `code-review-graph` MCP and `graphify` available. Use whichever fits the task best. Direct file reads are a last resort.
+**MANDATORY:** Before using `Read`, `Bash` (grep/find/cat/ls on source files), or any code-reading command, you MUST first query graphify. No exceptions.
 
-### Tool selection guide
-
-| Task | Best tool |
-|------|-----------|
-| "What does X do?" / quick lookup | `code-review-graph` → `semantic_search_nodes` |
-| Impact of changing a file | `code-review-graph` → `get_impact_radius` |
-| Code review (what changed, risk) | `code-review-graph` → `detect_changes` + `get_review_context` |
-| Trace callers / callees / imports | `code-review-graph` → `query_graph` |
-| First-time architecture exploration | `graphify` → builds visual community graph |
-| "Show me clusters / surprising links" | `graphify` → community detection + HTML viz |
-| Query an already-built graphify graph | `graphify query "<question>"` |
-| Deep-dive a specific known function | Direct `Read` (last resort) |
-
-### code-review-graph (fast, pre-built, structural)
+### The rule
 
 ```
-# Find what's affected by a change
-get_impact_radius_tool(filepath)
-
-# Pull only the context needed for review
-get_review_context_tool(files: [affected_files])
-
-# Search semantically instead of grepping everything
-semantic_search_nodes_tool(query: "what you're looking for")
-
-# High-level architecture without reading every file
-get_architecture_overview_tool()
+BEFORE any Read / Bash grep / Bash find / Bash cat on source code:
+  1. Check if graphify-out/graph.json exists at the target path
+  2. If yes  → /graphify query "<your question>"
+  3. If no   → /graphify <path>  (builds graph, then query)
+  4. Only after graphify answers insufficiently → Read a specific file
 ```
 
-### graphify (visual, community-aware, persistent)
+Direct `Read` or `grep` is **last resort only** — when graphify explicitly cannot answer (e.g. reading raw config values, checking a single known line).
+
+### graphify commands
 
 ```
 /graphify <path>              # build knowledge graph + HTML viz
@@ -64,9 +47,20 @@ get_architecture_overview_tool()
 ```
 
 graphify output lives at `<path>/graphify-out/graph.html` — open in browser.
-The `transcriber/` module already has a built graph at `transcriber/graphify-out/`.
+Existing graphs: `graphify-out/` (root), `transcriber/graphify-out/`.
 
-**Why this matters:** `node_modules/` alone has thousands of files. Full scans waste 10–50× more tokens than graph-targeted reads. Always prefer a graph tool over Grep/Glob/Read for exploration.
+### Task → graphify query examples
+
+| Task | Command |
+|------|---------|
+| What does X do? | `/graphify query "what does X do"` |
+| Trace callers of function Y | `/graphify query "who calls Y"` |
+| Impact of changing file Z | `/graphify query "what depends on Z"` |
+| Architecture overview | `/graphify query "high level architecture"` |
+| Find where event X is emitted | `/graphify query "where is X emitted"` |
+| Code review — what changed | `/graphify query "recent changes and their impact"` |
+
+**Why:** `node_modules/` alone has thousands of files. Grep/Read scans waste 10–50× more tokens than graph-targeted queries. graphify pays for itself on the first use.
 
 ---
 
@@ -472,8 +466,36 @@ Copy from `config/api-keys.json.example` on first setup. Also configurable at `h
 - **Never** hardcode API keys — always `config/api-keys.json` or `process.env`
 - **Never** add state outside of `InterviewTranscriptBuffer` for session memory
 - **Never** call `ai.service` directly from routes — go through controllers
-- **Never** read `node_modules/` during code review — use `semantic_search_nodes_tool` instead
+- **Never** read `node_modules/` or grep source files without querying graphify first
 - **Never** modify `electron/main.js` IPC without updating `electron/preload.js` context bridge
+
+---
+
+## Testing — Required Before Every Commit
+
+Run tests before committing:
+
+```bash
+npm test              # Node.js unit tests (Vitest) — 55 tests, ~600ms
+npm run test:python   # Python unit tests (pytest) — 20 tests, ~0.5s
+npm run test:all      # Both suites sequentially
+npm run test:watch    # Watch mode during development
+npm run test:coverage # Coverage report
+```
+
+Rules:
+- All tests must pass (`npm test` exits 0) before any commit to `main` or `feat/**`
+- New code in `src/services/`, `src/sockets/`, `src/controllers/` MUST have tests in `tests/unit/`
+- New Python code in `transcriber/` MUST have tests in `transcriber/tests/`
+- Mock only dependencies — never mock the module under test
+- Test file naming: `<ModuleName>.test.js` for Node, `test_<module_name>.py` for Python
+
+Test structure:
+```
+tests/unit/stt/          ← InterviewTranscriptBuffer, DataHandler, AIService
+tests/unit/screenshot/   ← OCR, ImageProcessing, ImageController, ScreenshotMonitor
+transcriber/tests/       ← socket_client, streaming_stt
+```
 
 ---
 

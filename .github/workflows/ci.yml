@@ -27,3 +27,47 @@ jobs:
         run: |
           node --check src/server.js
           node --check src/app.js
+
+  test-node:
+    name: Node.js unit tests
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.x
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --force --ignore-scripts
+
+      - name: Run unit tests
+        run: npm test
+        env:
+          LOG_LEVEL: ERROR
+
+  test-python:
+    name: Python unit tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install test dependencies
+        run: |
+          pip install --upgrade pip
+          pip install python-socketio numpy pytest pytest-asyncio pytest-mock
+
+      - name: Run Python tests
+        run: |
+          cd transcriber
+          python -m pytest tests/ -v
