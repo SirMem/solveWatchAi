@@ -233,6 +233,23 @@ class SocketClient:
         except Exception as e:
             logger.error(f"Error sending listen state: {e}")
 
+    def send_deepgram_ready(self, filter_active: bool = True, low_confidence: bool = False):
+        """Notify Node.js that Deepgram is ready.
+        filter_active=False: enrollment failed — all speakers answered.
+        low_confidence=True: enrollment succeeded but signal was weak — re-enroll recommended.
+        """
+        if not self.connected:
+            return
+        try:
+            self.sio.emit('deepgram_ready', {
+                'timestamp':      time.time(),
+                'filter_active':  filter_active,
+                'low_confidence': low_confidence,
+            }, namespace=self.endpoint)
+            logger.info("Sent deepgram_ready — filter_active=%s low_confidence=%s", filter_active, low_confidence)
+        except Exception as e:
+            logger.error("Error sending deepgram_ready: %s", e)
+
     def is_connected(self) -> bool:
         return self.connected
 

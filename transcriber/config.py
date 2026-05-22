@@ -22,10 +22,10 @@ CHUNK_DURATION: float = 2.0  # seconds per Whisper chunk
 CHANNELS: int      = 1
 BLOCK_SIZE: int    = int(SAMPLE_RATE * CHUNK_DURATION)
 
-# ── Whisper ────────────────────────────────────────────────────────────────────
-WHISPER_MODEL:   str = os.getenv("STT_MODEL",      "small")
+# ── Whisper API ────────────────────────────────────────────────────────────────
+WHISPER_MODEL:   str = os.getenv("STT_MODEL",      "whisper-1")
 LANGUAGE: Optional[str] = os.getenv("LANGUAGE",    "en") or None
-WHISPER_BACKEND: str = os.getenv("WHISPER_BACKEND", "")
+WHISPER_BACKEND: str = "api"  # always cloud API
 
 # ── API server ─────────────────────────────────────────────────────────────────
 API_HOST:    str = os.getenv("API_HOST",    "0.0.0.0")
@@ -54,7 +54,7 @@ DEEPGRAM_INTERIM_RESULTS: bool = os.getenv("DEEPGRAM_INTERIM_RESULTS", "true").l
 DEEPGRAM_MIN_WORD_COUNT:   int = int(os.getenv("DEEPGRAM_MIN_WORD_COUNT", "2"))
 DEEPGRAM_ENROLL_SECONDS:   int = int(os.getenv("DEEPGRAM_ENROLL_SECONDS", "5"))
 
-# ── VAD — Voice Activity Detection (Whisper path only) ───────────────────────
+# ── VAD — Voice Activity Detection (OpenAI Whisper API path) ─────────────────
 VAD_ENGINE:               str   = os.getenv("VAD_ENGINE",               "silero")
 VAD_ENERGY_GATE_THRESHOLD:float = float(os.getenv("VAD_ENERGY_GATE_THRESHOLD", "0.015"))
 VAD_SPEECH_FRAME_RATIO:   float = float(os.getenv("VAD_SPEECH_FRAME_RATIO",    "0.45"))
@@ -68,26 +68,7 @@ VAD_SILERO_THRESHOLD:      float = float(os.getenv("VAD_SILERO_THRESHOLD",      
 VAD_SILERO_MIN_SPEECH_MS:   int  = int(os.getenv("VAD_SILERO_MIN_SPEECH_MS",    "100"))
 VAD_SILERO_MIN_SILENCE_MS:  int  = int(os.getenv("VAD_SILERO_MIN_SILENCE_MS",   "250"))
 
-# ── Speaker identification (Whisper path only) ────────────────────────────────
-SPEAKER_ID_ENABLED:   bool  = os.getenv("SPEAKER_ID_ENABLED",  "false").lower() == "true"
-SPEAKER_ID_THRESHOLD: float = float(os.getenv("SPEAKER_ID_THRESHOLD", "0.6"))
-
-# ── HF token (legacy — no longer required for speaker ID) ────────────────────
-HF_TOKEN: str = os.getenv("HF_TOKEN", "")
-
-# ── Telemetry ──────────────────────────────────────────────────────────────────
-# Assembled into a dict so telemetry.py can call init_telemetry(cfg) unchanged.
 def get_telemetry_cfg() -> dict:
-    return {
-        "telemetry": {
-            "enabled":        os.getenv("TELEMETRY_ENABLED",        "false").lower() == "true",
-            "otlp_endpoint":  os.getenv("OTLP_ENDPOINT",            ""),
-            "instance_id":    os.getenv("GRAFANA_INSTANCE_ID",      ""),
-            "access_token":   os.getenv("GRAFANA_ACCESS_TOKEN",     ""),
-            "service_prefix": os.getenv("TELEMETRY_SERVICE_PREFIX", "solvewatch"),
-        },
-        "host_owner": os.getenv("HOST_OWNER", ""),
-    }
+    return {}
 
-# Backwards-compatible alias used by main.py and telemetry.py
-_app_cfg = get_telemetry_cfg()
+_app_cfg = {}

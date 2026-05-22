@@ -53,11 +53,22 @@ _BLOCK_SIZE  = int(_SAMPLE_RATE * 0.1)   # 100 ms chunks
 _ENROLLMENT_PATH = Path(__file__).parent.parent / 'config' / 'deepgram_enrollment.pcm'
 
 _QUESTION_FIRST_WORDS = {
-    'what', 'how', 'why', 'when', 'where', 'who', 'which',
-    'can', 'could', 'would', 'should', 'is', 'are', 'do', 'does', 'will',
+    # WH- questions
+    'what', 'how', 'why', 'when', 'where', 'who', 'which', 'whose', 'whom',
+    # Auxiliary question openers
+    'can', 'could', 'would', 'should', 'is', 'are', 'was', 'were',
+    'do', 'does', 'did', 'will', 'have', 'has', 'had',
+    # Imperative — direct task/question verbs common in interviews
     'tell', 'explain', 'describe', 'implement', 'write', 'code', 'solve',
-    'build', 'design',
+    'build', 'design', 'define', 'compare', 'differentiate', 'discuss',
+    'walk', 'show', 'demonstrate', 'list', 'name', 'find', 'calculate',
+    'analyze', 'optimize', 'refactor', 'debug', 'fix', 'create', 'develop',
+    'think', 'suppose', 'imagine', 'assume',
 }
+
+# Enrollment quality thresholds
+_ENROLL_MIN_FINALS    = 3     # need ≥3 final transcripts attributed to a speaker
+_ENROLL_MIN_DOMINANCE = 0.60  # winner must hold ≥60% of total speaker counts
 _GREETING_PREFIXES = (
     'hello', 'hi ', 'hey ', 'good morning', 'good afternoon', 'good evening',
     'nice to meet', 'pleasure to meet', 'thanks', 'thank you',
@@ -67,6 +78,90 @@ _HALLUCINATIONS = {
     "thank you", "thanks", "so", "and", "but", "right", "yes", "no",
     "hey", "hi", "hello", "good", "good bye", "goodbye",
 }
+
+
+def validate_enrollment_audio(api_key: str, pcm_path: Path, timeout: float = 20.0) -> bool:
+    """Send saved enrollment PCM to a fresh Deepgram session and check for diarized speaker IDs.
+
+    Opens a one-shot WebSocket, replays the audio at real-time pace, and returns True as
+    soon as Deepgram assigns any speaker ID to a word.  Returns False if timeout expires
+    without detecting one (diarization not working for this audio/mic).
+    """
+    speaker_detected = threading.Event()
+
+    def _run():
+        try:
+            from deepgram import DeepgramClient
+            from deepgram.core.events import EventType
+            from deepgram.listen.v1.socket_client import ListenV1Results
+        except ImportError as e:
+            logger.error("validate_enrollment_audio: import error: %s", e)
+            return
+
+        def on_message(msg):
+            if not isinstance(msg, ListenV1Results):
+                return
+            alts = (msg.channel.alternatives or []) if msg.channel else []
+            if not alts:
+                return
+            words = alts[0].words or []
+            for w in words:
+                if getattr(w, 'speaker', None) is not None:
+                    logger.info("DG validate: speaker %d detected", w.speaker)
+                    speaker_detected.set()
+                    break
+
+        dg = DeepgramClient(api_key=api_key)
+        try:
+            with dg.listen.v1.connect(
+                model=DEEPGRAM_MODEL,
+                encoding=DEEPGRAM_ENCODING,
+                sample_rate=_SAMPLE_RATE,
+                channels=1,
+                language=DEEPGRAM_LANGUAGE,
+                smart_format='false',
+                interim_results='true',
+                endpointing=DEEPGRAM_ENDPOINTING_MS,
+                diarize='true',
+                utterance_end_ms=DEEPGRAM_UTTERANCE_END_MS,
+            ) as ws:
+                ws.on(EventType.MESSAGE, on_message)
+                ws.on(EventType.ERROR, lambda e: None)
+
+                listen_t = threading.Thread(
+                    target=ws.start_listening, daemon=True, name="dg-validate-listen"
+                )
+                listen_t.start()
+                time.sleep(0.3)
+
+                audio = np.frombuffer(pcm_path.read_bytes(), dtype=np.float32)
+                pcm_all = (audio * 32767).astype(np.int16).tobytes()
+                chunk_bytes = _BLOCK_SIZE * 2
+                sent = 0
+                while sent < len(pcm_all) and not speaker_detected.is_set():
+                    ws.send_media(pcm_all[sent:sent + chunk_bytes])
+                    sent += chunk_bytes
+                    time.sleep(0.1)
+
+                if not speaker_detected.is_set():
+                    deadline = time.time() + 3.0
+                    while time.time() < deadline:
+                        if speaker_detected.is_set():
+                            break
+                        time.sleep(0.1)
+
+                try:
+                    ws.send_close_stream()
+                except Exception:
+                    pass
+                listen_t.join(timeout=2.0)
+        except Exception as e:
+            logger.warning("validate_enrollment_audio: connection error: %s", e)
+
+    t = threading.Thread(target=_run, daemon=True, name="dg-validate")
+    t.start()
+    t.join(timeout=timeout)
+    return speaker_detected.is_set()
 
 
 def _is_answerable(text: str) -> bool:
@@ -186,6 +281,16 @@ class DeepgramListener:
                 logger.info("DG: *** ENROLLMENT — speak now, you have %ds to register your voice ***",
                             self._enroll_seconds)
                 threading.Timer(self._enroll_seconds, self._save_and_finish_enrollment).start()
+            else:
+                # Diarize on but no enrollment — filter disabled, signal ready immediately
+                sc = self._socket_client
+                if sc and sc.is_connected():
+                    sc.send_deepgram_ready()
+        else:
+            # No diarization — ready immediately after mic opens
+            sc = self._socket_client
+            if sc and sc.is_connected():
+                sc.send_deepgram_ready()
 
     def stop(self):
         if not self._running:
@@ -233,14 +338,35 @@ class DeepgramListener:
     def finish_enrollment(self):
         """Lock in the user's speaker ID based on speech seen during enrollment."""
         self._enrolling = False
+        low_confidence = False
         if self._enrollment_counts:
-            self._user_speaker_id = max(self._enrollment_counts, key=self._enrollment_counts.get)
-            logger.info(
-                "DG: enrollment complete — you are speaker %d (counts: %s)",
-                self._user_speaker_id, self._enrollment_counts,
-            )
+            total     = sum(self._enrollment_counts.values())
+            best_spk  = max(self._enrollment_counts, key=self._enrollment_counts.get)
+            best_count = self._enrollment_counts[best_spk]
+            dominance = best_count / total if total > 0 else 0.0
+
+            low_confidence = total < _ENROLL_MIN_FINALS or dominance < _ENROLL_MIN_DOMINANCE
+            self._user_speaker_id = best_spk
+
+            if low_confidence:
+                logger.warning(
+                    "DG: enrollment low confidence — speaker %d (%d/%d finals, %.0f%% dominance) "
+                    "— recommend re-enrolling in Settings",
+                    best_spk, best_count, total, dominance * 100,
+                )
+            else:
+                logger.info(
+                    "DG: enrollment complete — speaker %d (counts: %s, dominance: %.0f%%)",
+                    best_spk, self._enrollment_counts, dominance * 100,
+                )
         else:
             logger.warning("DG: enrollment finished but no diarized speech detected — filter disabled")
+        sc = self._socket_client
+        if sc and sc.is_connected():
+            sc.send_deepgram_ready(
+                filter_active=self._user_speaker_id is not None,
+                low_confidence=low_confidence,
+            )
 
     def _save_and_finish_enrollment(self):
         """Called by auto-enroll timer: save audio buffer to disk then lock speaker ID."""
