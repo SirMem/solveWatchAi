@@ -6,13 +6,6 @@ import Groq from 'groq-sdk';
 import Anthropic from '@anthropic-ai/sdk';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import logger from '../utils/logger.js';
-import {
-  initTelemetry,
-  shutdownTelemetry,
-  startSystemMetricsSampler,
-  validateOtlpEndpoint,
-  isEnabled as isTelemetryEnabled,
-} from '../utils/telemetry.js';
 
 const log = logger('ConfigController');
 
@@ -118,11 +111,9 @@ class ConfigController {
       ollama_enabled:       process.env.OLLAMA_ENABLED                         !== 'false',
       answer_mode:          process.env.ANSWER_MODE                            || 'auto',
       interview_role:       process.env.INTERVIEW_ROLE                         || '',
-      stt_model:            process.env.STT_MODEL                              || 'small',
+      stt_model:            process.env.STT_MODEL                              || 'whisper-1',
       hud_opacity:          parseInt(process.env.HUD_OPACITY, 10)              || 27,
       screenshots_path:     process.env.SCREENSHOTS_PATH                       || '',
-      speaker_id_threshold: parseFloat(process.env.SPEAKER_ID_THRESHOLD)       || 0.6,
-      speaker_id_enabled:   process.env.SPEAKER_ID_ENABLED                     === 'true',
       deepgram_enabled:     process.env.DEEPGRAM_ENABLED                       === 'true',
       deepgram_api_key:     process.env.DEEPGRAM_API_KEY                       || '',
       deepgram_model:       process.env.DEEPGRAM_MODEL                         || 'nova-2',
@@ -133,16 +124,6 @@ class ConfigController {
       deepgram_enroll_seconds:   parseInt(process.env.DEEPGRAM_ENROLL_SECONDS, 10)   || 5,
       deepgram_diarize:          process.env.DEEPGRAM_DIARIZE                        !== 'false',
       deepgram_smart_format:     process.env.DEEPGRAM_SMART_FORMAT                   !== 'false',
-      telemetry: {
-        enabled:        process.env.TELEMETRY_ENABLED === 'true',
-        otlp_endpoint:  process.env.OTLP_ENDPOINT             || '',
-        instance_id:    process.env.GRAFANA_INSTANCE_ID        || '',
-        access_token:   process.env.GRAFANA_ACCESS_TOKEN       || '',
-        service_prefix: process.env.TELEMETRY_SERVICE_PREFIX   || 'solvewatch',
-        grafana_url:    process.env.GRAFANA_URL                || '',
-        grafana_sa_token: process.env.GRAFANA_SA_TOKEN         || '',
-      },
-      host_owner: process.env.HOST_OWNER || '',
     };
   }
 
@@ -217,11 +198,12 @@ class ConfigController {
       const providers = [
         ...orderedIds.map(id => ({
           id,
-          label:   KNOWN_PROVIDER_LABELS[id] || id,
-          hasKey:  id === 'ollama' ? true : !!(config.keys?.[id]),
-          local:   id === 'ollama',
-          enabled: enabledSet.has(id),
-          model:   id === 'ollama'
+          label:    KNOWN_PROVIDER_LABELS[id] || id,
+          hasKey:   id === 'ollama' ? true : !!(config.keys?.[id]),
+          keyValue: id === 'ollama' ? '' : (config.keys?.[id] || ''),
+          local:    id === 'ollama',
+          enabled:  enabledSet.has(id),
+          model:    id === 'ollama'
             ? (config.ollama_model || 'llama3.2:1b')
             : (config.models?.[id] || DEFAULT_MODELS[id] || ''),
         })),
@@ -229,7 +211,7 @@ class ConfigController {
         ...(!orderedIds.includes('ollama') ? [{
           id: 'ollama',
           label: KNOWN_PROVIDER_LABELS.ollama,
-          hasKey: true, local: true,
+          hasKey: true, keyValue: '', local: true,
           enabled: enabledSet.has('ollama'),
           model: config.ollama_model || 'llama3.2:1b',
         }] : []),
@@ -238,13 +220,11 @@ class ConfigController {
       res.json({
         success: true,
         providers,
-        stt_model:            config.stt_model             || 'small',
+        stt_model:            config.stt_model             || 'whisper-1',
         answer_mode:          config.answer_mode            || 'auto',
         hud_opacity:          config.hud_opacity            ?? 27,
         screenshots_path:     config.screenshots_path       || '',
         interview_role:       config.interview_role         || '',
-        speaker_id_threshold: config.speaker_id_threshold   ?? 0.6,
-        speaker_id_enabled:   config.speaker_id_enabled     ?? false,
         deepgram_enabled:     config.deepgram_enabled       ?? false,
         deepgram_model:       config.deepgram_model         || 'nova-2',
         deepgram_language:    config.deepgram_language      || 'en',
@@ -255,6 +235,7 @@ class ConfigController {
         deepgram_diarize:          config.deepgram_diarize          ?? true,
         deepgram_smart_format:     config.deepgram_smart_format     ?? true,
         deepgram_api_key_set:      !!(config.deepgram_api_key),
+        deepgram_api_key_value:    config.deepgram_api_key || '',
       });
     } catch (err) {
       log.error('Error reading full config', err);
@@ -268,7 +249,7 @@ class ConfigController {
     try {
       const {
         providers, stt_model, answer_mode, hud_opacity, screenshots_path,
-        interview_role, speaker_id_threshold, speaker_id_enabled,
+        interview_role,
         deepgram_enabled, deepgram_api_key, deepgram_model, deepgram_language,
         deepgram_endpointing_ms, deepgram_utterance_end_ms, deepgram_min_word_count,
         deepgram_enroll_seconds, deepgram_diarize, deepgram_smart_format,
@@ -301,13 +282,11 @@ class ConfigController {
         if (enabledProviders.length) updates.PROVIDER_ENABLED = enabledProviders.join(',');
       }
 
-      if (stt_model            !== undefined) updates.STT_MODEL             = stt_model;
-      if (answer_mode          !== undefined) updates.ANSWER_MODE           = answer_mode;
-      if (hud_opacity          !== undefined) updates.HUD_OPACITY           = String(hud_opacity);
-      if (screenshots_path     !== undefined) updates.SCREENSHOTS_PATH      = screenshots_path;
-      if (interview_role       !== undefined) updates.INTERVIEW_ROLE        = interview_role;
-      if (speaker_id_threshold !== undefined) updates.SPEAKER_ID_THRESHOLD  = String(speaker_id_threshold);
-      if (speaker_id_enabled   !== undefined) updates.SPEAKER_ID_ENABLED    = speaker_id_enabled ? 'true' : 'false';
+      if (stt_model        !== undefined) updates.STT_MODEL        = stt_model;
+      if (answer_mode      !== undefined) updates.ANSWER_MODE      = answer_mode;
+      if (hud_opacity      !== undefined) updates.HUD_OPACITY      = String(hud_opacity);
+      if (screenshots_path !== undefined) updates.SCREENSHOTS_PATH = screenshots_path;
+      if (interview_role   !== undefined) updates.INTERVIEW_ROLE   = interview_role;
 
       if (deepgram_enabled      !== undefined) updates.DEEPGRAM_ENABLED      = deepgram_enabled ? 'true' : 'false';
       if (deepgram_api_key && deepgram_api_key !== '***') updates.DEEPGRAM_API_KEY = deepgram_api_key.trim();
@@ -529,303 +508,8 @@ class ConfigController {
     }
   }
 
-  // ── Platform info ──────────────────────────────────────────────────
 
-  getPlatformInfo(req, res) {
-    const os = process.platform;   // 'darwin', 'win32', 'linux'
-    const arch = process.arch;     // 'arm64', 'x64', etc.
-    const isAppleSilicon = os === 'darwin' && arch === 'arm64';
-    const backend = isAppleSilicon ? 'mlx' : 'local';
 
-    res.json({
-      success: true,
-      platform: os,
-      arch,
-      isAppleSilicon,
-      recommendedBackend: backend,
-      whisperCacheDir: os === 'win32'
-        ? '%USERPROFILE%\\.cache\\whisper'
-        : os === 'darwin'
-          ? '~/.cache/whisper'
-          : '~/.cache/whisper',
-    });
-  }
-
-  // ── Whisper model management ───────────────────────────────────────
-
-  async getWhisperModels(req, res) {
-    try {
-      const resp = await fetch('http://localhost:8000/whisper-models', { signal: AbortSignal.timeout(3000) });
-      const data = await resp.json();
-      return res.json({ success: true, models: data.models || [] });
-    } catch {
-      // Transcriber not running — return static list with unknown status
-      const models = ['tiny', 'base', 'small', 'medium', 'large'].map(name => ({
-        name,
-        downloaded: null,
-        sizeLabel: { tiny: '~75 MB', base: '~145 MB', small: '~465 MB', medium: '~1.5 GB', large: '~2.9 GB' }[name],
-      }));
-      return res.json({ success: true, models, transcriber_offline: true });
-    }
-  }
-
-  async downloadWhisperModel(req, res) {
-    const { model } = req.body;
-    if (!['tiny', 'base', 'small', 'medium', 'large'].includes(model)) {
-      return res.status(400).json({ success: false, error: 'Invalid model name' });
-    }
-    try {
-      const resp = await fetch('http://localhost:8000/download-whisper-model', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model }),
-        signal: AbortSignal.timeout(5000),
-      });
-      const data = await resp.json();
-      return res.json({ success: true, ...data });
-    } catch {
-      return res.status(503).json({ success: false, error: 'Transcriber not running. Start the app first.' });
-    }
-  }
-
-  // ── Telemetry: read current config (no secrets exposed) ─────────────
-  getTelemetryStatus(req, res) {
-    this._reloadEnv();
-    const t = {
-      enabled:       process.env.TELEMETRY_ENABLED === 'true',
-      otlp_endpoint: process.env.OTLP_ENDPOINT              || '',
-      instance_id:   process.env.GRAFANA_INSTANCE_ID         || '',
-      access_token:  process.env.GRAFANA_ACCESS_TOKEN        || '',
-      service_prefix:process.env.TELEMETRY_SERVICE_PREFIX    || 'solvewatch',
-      grafana_url:   process.env.GRAFANA_URL                 || '',
-      grafana_sa_token: process.env.GRAFANA_SA_TOKEN         || '',
-    };
-    return res.json({
-      success: true,
-      enabled:        t.enabled && isTelemetryEnabled(),
-      configured:     t.enabled,
-      otlp_endpoint:  t.otlp_endpoint || 'https://otlp-gateway-prod-us-east-0.grafana.net/otlp',
-      service_prefix: t.service_prefix,
-      instance_id:    t.instance_id,
-      auth_token_set: !!(t.access_token && t.access_token.trim()),
-      host_owner:     process.env.HOST_OWNER || '',
-      grafana_url:    t.grafana_url,
-      grafana_sa_token_set: !!(t.grafana_sa_token && t.grafana_sa_token.trim()),
-      grafana_dashboard_url: process.env.GRAFANA_DASHBOARD_URL || '',
-    });
-  }
-
-  // ── Telemetry: validate + persist + reload both services ────────────
-  async saveAndReloadTelemetry(req, res) {
-    const body = req.body || {};
-    const enable        = !!body.enabled;
-    const otlpEndpoint  = (body.otlp_endpoint  || '').trim();
-    const servicePrefix = (body.service_prefix || 'solvewatch').trim() || 'solvewatch';
-    const instanceId    = (body.instance_id    || '').trim();
-    const hostOwner     = (body.host_owner     || '').trim();
-    let   accessToken   = (body.access_token   || body.auth_token || '').trim();
-
-    this._reloadEnv();
-    const existingToken = process.env.GRAFANA_ACCESS_TOKEN || '';
-    if (accessToken === '***') accessToken = existingToken;
-
-    const buildHeader = () => {
-      if (instanceId && accessToken) {
-        const b64 = Buffer.from(`${instanceId}:${accessToken}`, 'utf8').toString('base64');
-        return `Basic ${b64}`;
-      }
-      if (!accessToken) return '';
-      if (accessToken.startsWith('Bearer ') || accessToken.startsWith('Basic ')) return accessToken;
-      return `Bearer ${accessToken}`;
-    };
-
-    // ── Disable path ──────────────────────────────────────────────────
-    if (!enable) {
-      const updates = { TELEMETRY_ENABLED: 'false' };
-      if (otlpEndpoint) updates.OTLP_ENDPOINT = otlpEndpoint;
-      if (instanceId)   updates.GRAFANA_INSTANCE_ID = instanceId;
-      if (accessToken)  updates.GRAFANA_ACCESS_TOKEN = accessToken;
-      if (servicePrefix) updates.TELEMETRY_SERVICE_PREFIX = servicePrefix;
-      if (hostOwner)    updates.HOST_OWNER = hostOwner;
-      this._writeDotEnvKeys(updates);
-      try { await shutdownTelemetry(); } catch {}
-      this._reloadPythonTelemetry().catch(() => {});
-      log.info('Telemetry disabled via settings');
-      return res.json({ success: true, enabled: false, message: 'Telemetry disabled.' });
-    }
-
-    // ── Enable path: validate first ───────────────────────────────────
-    if (!otlpEndpoint) return res.status(400).json({ success: false, error: 'OTLP endpoint is required.' });
-    if (!accessToken)  return res.status(400).json({ success: false, error: 'Access policy token is required.' });
-    if (!instanceId)   return res.status(400).json({ success: false, error: 'Instance ID is required (Grafana Cloud uses Basic auth: instanceID:token).' });
-
-    const headerToken = buildHeader();
-    log.info('Validating OTLP endpoint', { endpoint: otlpEndpoint, instanceId });
-    const probe = await validateOtlpEndpoint(otlpEndpoint, headerToken);
-
-    if (!probe.ok) {
-      this._writeDotEnvKeys({
-        TELEMETRY_ENABLED:       'false',
-        OTLP_ENDPOINT:            otlpEndpoint,
-        GRAFANA_INSTANCE_ID:      instanceId,
-        GRAFANA_ACCESS_TOKEN:     accessToken,
-        TELEMETRY_SERVICE_PREFIX: servicePrefix,
-        ...(hostOwner ? { HOST_OWNER: hostOwner } : {}),
-      });
-      try { await shutdownTelemetry(); } catch {}
-      const reasonMsg = {
-        bad_token:   'Authentication failed (HTTP 401/403). Check Instance ID + token (token must have metrics:write + logs:write).',
-        not_found:   'Endpoint not found (HTTP 404). Check the OTLP endpoint URL.',
-        unreachable: `Could not reach the endpoint: ${probe.error || 'network error'}.`,
-      }[probe.reason] || `Endpoint returned HTTP ${probe.status}.`;
-      log.warn('Telemetry validation failed — staying disabled', { reason: probe.reason, status: probe.status });
-      return res.json({ success: false, enabled: false, validation: probe, error: reasonMsg });
-    }
-
-    // ── Validation passed → persist enabled=true and reload ───────────
-    this._writeDotEnvKeys({
-      TELEMETRY_ENABLED:       'true',
-      OTLP_ENDPOINT:            otlpEndpoint,
-      GRAFANA_INSTANCE_ID:      instanceId,
-      GRAFANA_ACCESS_TOKEN:     accessToken,
-      TELEMETRY_SERVICE_PREFIX: servicePrefix,
-      ...(hostOwner ? { HOST_OWNER: hostOwner } : {}),
-    });
-
-    const cfg = {
-      telemetry: {
-        enabled: true,
-        otlp_endpoint:  otlpEndpoint,
-        instance_id:    instanceId,
-        access_token:   accessToken,
-        service_prefix: servicePrefix,
-      },
-      host_owner: hostOwner || process.env.HOST_OWNER || '',
-    };
-
-    try {
-      await initTelemetry(cfg);
-      if (isTelemetryEnabled()) startSystemMetricsSampler(10).catch(() => {});
-    } catch (e) {
-      log.error('Telemetry reinit failed', { error: e.message });
-      return res.status(500).json({ success: false, error: `Reload failed: ${e.message}` });
-    }
-    const pyResult = await this._reloadPythonTelemetry();
-
-    log.info('Telemetry enabled via settings', { endpoint: otlpEndpoint, prefix: servicePrefix, python: pyResult });
-    return res.json({
-      success: true, enabled: true, validation: probe, python: pyResult,
-      message: 'Telemetry validated and enabled.',
-    });
-  }
-
-  async _reloadPythonTelemetry() {
-    try {
-      const resp = await fetch('http://localhost:8000/reload-telemetry', {
-        method: 'POST',
-        signal: AbortSignal.timeout(5000),
-      });
-      const body = await resp.json().catch(() => ({}));
-      return { ok: resp.ok, ...body };
-    } catch (e) {
-      // Transcriber may not be up yet — that's OK, it'll pick up the config on next start.
-      return { ok: false, error: e.message };
-    }
-  }
-
-  // ── Dashboard auto-import to Grafana ──────────────────────────────────────
-  async importDashboardToGrafana(req, res) {
-    const body = req.body || {};
-    const grafanaUrl = (body.grafana_url || '').trim().replace(/\/+$/, '');
-    let saToken      = (body.sa_token    || '').trim();
-
-    this._reloadEnv();
-    if (saToken === '***') saToken = process.env.GRAFANA_SA_TOKEN || '';
-
-    if (!grafanaUrl) return res.status(400).json({ success: false, error: 'Grafana URL is required (e.g., https://my-stack.grafana.net)' });
-    if (!saToken)   return res.status(400).json({ success: false, error: 'Service Account token is required (starts with glsa_…)' });
-
-    const headers = { 'Authorization': `Bearer ${saToken}`, 'Content-Type': 'application/json' };
-
-    // 1. Validate token + discover data sources
-    let datasources;
-    try {
-      const r = await fetch(`${grafanaUrl}/api/datasources`, { headers, signal: AbortSignal.timeout(10000) });
-      if (r.status === 401 || r.status === 403) {
-        return res.json({ success: false, error: 'Service Account token rejected (HTTP ' + r.status + '). Token needs Editor role + dashboards:write scope.' });
-      }
-      if (!r.ok) {
-        return res.json({ success: false, error: `Grafana returned HTTP ${r.status} for /api/datasources. Check the URL.` });
-      }
-      datasources = await r.json();
-    } catch (err) {
-      return res.json({ success: false, error: `Could not reach Grafana: ${err.message}` });
-    }
-
-    const prom = datasources.find((d) => d.type === 'prometheus' && /prom/i.test(d.name)) || datasources.find((d) => d.type === 'prometheus');
-    const loki = datasources.find((d) => d.type === 'loki');
-    if (!prom) return res.json({ success: false, error: 'No Prometheus data source found in this Grafana stack.' });
-    if (!loki) return res.json({ success: false, error: 'No Loki data source found in this Grafana stack.' });
-
-    // 2. Read dashboard JSON + substitute placeholders
-    let dashboard;
-    try {
-      const dashPath = path.join(process.cwd(), 'docs', 'grafana-dashboard.json');
-      const raw = fs.readFileSync(dashPath, 'utf8')
-        .replaceAll('${DS_PROMETHEUS}', prom.uid)
-        .replaceAll('${DS_LOKI}',       loki.uid);
-      dashboard = JSON.parse(raw);
-      // Strip import-wizard markers so Grafana accepts it as a real dashboard.
-      delete dashboard.__inputs;
-      delete dashboard.__requires;
-      // Force a fresh creation rather than version-overwrite when uid collides.
-      dashboard.id = null;
-    } catch (err) {
-      return res.status(500).json({ success: false, error: `Could not read dashboard JSON: ${err.message}` });
-    }
-
-    // 3. POST to Grafana
-    let result;
-    try {
-      const r = await fetch(`${grafanaUrl}/api/dashboards/db`, {
-        method:  'POST',
-        headers,
-        body:    JSON.stringify({
-          dashboard,
-          overwrite: true,
-          message: 'Imported via SolveWatch settings page',
-          folderUid: '',
-        }),
-        signal: AbortSignal.timeout(15000),
-      });
-      result = await r.json().catch(() => ({}));
-      if (!r.ok) {
-        return res.json({ success: false, error: result.message || `Grafana returned HTTP ${r.status} on dashboard import.` });
-      }
-    } catch (err) {
-      return res.json({ success: false, error: `Dashboard import failed: ${err.message}` });
-    }
-
-    // 4. Persist Grafana URL + SA token for next time
-    try {
-      this._writeDotEnvKeys({ GRAFANA_URL: grafanaUrl, GRAFANA_SA_TOKEN: saToken });
-    } catch (e) {
-      log.warn('Could not persist grafana fields', { error: e.message });
-    }
-
-    const dashboardUrl = `${grafanaUrl}${result.url || `/d/${result.uid}`}`;
-    log.info('Dashboard imported to Grafana', { uid: result.uid, url: dashboardUrl });
-    // Persist so the settings page can show "Open Dashboard" on future loads
-    try { this._writeDotEnvKeys({ GRAFANA_DASHBOARD_URL: dashboardUrl }); } catch (_) {}
-    return res.json({
-      success:        true,
-      url:            dashboardUrl,
-      uid:            result.uid,
-      version:        result.version,
-      datasources:    { prometheus: prom.name, loki: loki.name },
-      message:        'Dashboard imported successfully.',
-    });
-  }
 }
 
 export default new ConfigController();

@@ -6,85 +6,10 @@ import dotenv from 'dotenv';
 import fs from 'fs';
 import path from 'path';
 import logger from '../utils/logger.js';
-import { addCounter } from '../utils/telemetry.js';
-
 // .env is loaded by server.js before this module is imported;
 // dotenv.config() here is a no-op guard in case of standalone imports.
 dotenv.config();
 const log = logger('AIService');
-
-// ── AI pricing table ─────────────────────────────────────────────────────────
-// USD per 1M tokens, last updated 2026-04-22. Update when providers change pricing.
-// Unknown models log a one-time warning and record cost as 0 (tokens still tracked).
-// Use "<provider>:*" as a fallback prefix (e.g. "ollama:*") for $0 local models.
-const AI_PRICING = {
-  // OpenAI
-  'gpt-4o':                       { in: 2.50,  out: 10.00 },
-  'gpt-4o-mini':                  { in: 0.15,  out: 0.60 },
-  'gpt-4-turbo':                  { in: 10.00, out: 30.00 },
-  'gpt-3.5-turbo':                { in: 0.50,  out: 1.50 },
-  'gpt-4.1':                      { in: 2.00,  out: 8.00 },
-  'gpt-4.1-mini':                 { in: 0.40,  out: 1.60 },
-  'gpt-4.1-nano':                 { in: 0.10,  out: 0.40 },
-  'gpt-4.5':                      { in: 75.00, out: 150.00 },
-  'gpt-5':                        { in: 2.50,  out: 15.00 },
-  'gpt-5.4':                      { in: 2.50,  out: 15.00 },
-  'gpt-5.4-mini':                 { in: 0.75,  out: 4.50 },
-  'gpt-5.4-nano':                 { in: 0.20,  out: 1.25 },
-  'gpt-5.4-pro':                  { in: 30.00, out: 180.00 },
-  'o1':                           { in: 15.00, out: 60.00 },
-  'o1-mini':                      { in: 1.10,  out: 4.40 },
-  'o3':                           { in: 10.00, out: 40.00 },
-  'o3-mini':                      { in: 1.10,  out: 4.40 },
-  'o4-mini':                      { in: 1.10,  out: 4.40 },
-  // Groq
-  'llama-3.3-70b-versatile':      { in: 0.59,  out: 0.79 },
-  'llama-3.1-8b-instant':         { in: 0.05,  out: 0.08 },
-  'mixtral-8x7b-32768':           { in: 0.24,  out: 0.24 },
-  'gemma2-9b-it':                 { in: 0.20,  out: 0.20 },
-  // Gemini
-  'gemini-2.5-flash':             { in: 0.075, out: 0.30 },
-  'gemini-2.5-pro':               { in: 1.25,  out: 10.00 },
-  'gemini-1.5-flash':             { in: 0.075, out: 0.30 },
-  'gemini-1.5-pro':               { in: 1.25,  out: 5.00 },
-  // Anthropic
-  'claude-sonnet-4-5':            { in: 3.00,  out: 15.00 },
-  'claude-haiku-4-5':             { in: 1.00,  out: 5.00 },
-  'claude-opus-4-5':              { in: 15.00, out: 75.00 },
-  'claude-opus-4-7':              { in: 15.00, out: 75.00 },
-  'claude-haiku-4-5-20251001':    { in: 1.00,  out: 5.00 },
-  'claude-3-5-sonnet-20241022':   { in: 3.00,  out: 15.00 },
-  'claude-3-5-haiku-20241022':    { in: 0.80,  out: 4.00 },
-  // Local — Ollama models cost $0 (electricity not modeled)
-  'ollama:*':                     { in: 0,     out: 0 },
-};
-const _unknownModelWarned = new Set();
-function _priceFor(model) {
-  if (!model) return null;
-  if (AI_PRICING[model]) return AI_PRICING[model];
-  // Family prefix with explicit "*" (e.g. "ollama:llama3.2:1b" → "ollama:*")
-  for (const key of Object.keys(AI_PRICING)) {
-    if (key.endsWith(':*') && model.startsWith(key.slice(0, -1))) return AI_PRICING[key];
-  }
-  // Date-versioned model IDs (e.g. "claude-haiku-4-5-20251001",
-  // "gpt-4o-2024-08-06") — strip the trailing "-YYYYMMDD" (or similar date
-  // segments) and retry. Without this, a new snapshot release silently costs
-  // $0 until someone updates the pricing table.
-  const stripped = model.replace(/-\d{4,8}(-\d{2})?(-\d{2})?$/, '');
-  if (stripped !== model && AI_PRICING[stripped]) return AI_PRICING[stripped];
-  return null;
-}
-function _costFor(model, inTokens, outTokens) {
-  const p = _priceFor(model);
-  if (!p) {
-    if (model && !_unknownModelWarned.has(model)) {
-      _unknownModelWarned.add(model);
-      log.warn(`AI pricing unknown for model "${model}" — cost recorded as 0. Add to AI_PRICING.`);
-    }
-    return 0;
-  }
-  return ((inTokens || 0) * p.in + (outTokens || 0) * p.out) / 1_000_000;
-}
 
 const ENV_FILE_PATH = path.join(process.cwd(), '.env');
 
@@ -664,7 +589,6 @@ class AIService {
         const first = await gen.next();
 
         this.markProviderAsSuccess(providerId);
-        addCounter('ai_provider_success_total', 1, { provider: providerId, flow: 'transcription' });
         log.info(`Streaming with provider: ${providerId}`);
 
         // Inner generator yields { text } for content and { usage } once at the end.
@@ -685,11 +609,6 @@ class AIService {
           ? log.error(`${providerId} streaming failed`, err)
           : log.warn(`${providerId} streaming failed`, { error: err.message, status: err?.status });
         this.markProviderAsFailed(providerId);
-        addCounter('ai_provider_failure_total', 1, {
-          provider:    providerId,
-          flow:        'transcription',
-          error_class: (err && err.constructor && err.constructor.name) || 'Error',
-        });
         lastError = err;
       }
     }
@@ -827,6 +746,25 @@ Question: ${question}`;
     }
   }
 
+  async summarizeQuestion(text) {
+    const model = this.config?.keys?.ollama_model || 'llama3.2:1b';
+    const openai = new OpenAI({ apiKey: 'ollama', baseURL: 'http://localhost:11434/v1' });
+    const messages = [
+      {
+        role: 'system',
+        content: 'Compress this interview question to one line (max 15 words). Keep the topic and intent clear. Output only the compressed question, no preamble.',
+      },
+      { role: 'user', content: text },
+    ];
+    const completion = await openai.chat.completions.create({
+      model,
+      messages,
+      temperature: 0,
+      max_tokens: 40,
+    });
+    return completion.choices[0]?.message?.content || '';
+  }
+
   async summarizeQAPair(question, answer) {
     const model = this.config?.keys?.ollama_model || 'llama3.2:1b';
     const openai = new OpenAI({ apiKey: 'ollama', baseURL: 'http://localhost:11434/v1' });
@@ -872,6 +810,22 @@ Question: ${question}`;
     return completion.choices[0]?.message?.content || '';
   }
 
+  async isQuestionByOllama(text) {
+    try {
+      const raw = await this._callOllamaClassifier([
+        {
+          role: 'system',
+          content: 'You are a classifier. Reply with JSON {"is_question": true} if the text is an interview question or request that needs an answer. Reply {"is_question": false} if it is a statement, filler, or small talk.',
+        },
+        { role: 'user', content: text },
+      ]);
+      const parsed = JSON.parse(raw);
+      return parsed?.is_question === true;
+    } catch {
+      return true; // fail open — better to answer than miss a real question
+    }
+  }
+
   setAnswerMode(mode) {
     this._answerMode = mode;
     log.info(`Answer mode set to: ${mode}`);
@@ -882,7 +836,7 @@ Question: ${question}`;
     const rolePrefix = this._getRolePrefix();
     const basePrompt = template
       .replace('{TRANSCRIPT_CONTEXT}', transcriptContext || '(no context yet)')
-      .replace('{MEMORY_CONTEXT}', memoryContext ? `## Conversation History\n${memoryContext}` : '');
+      .replace('{MEMORY_CONTEXT}', memoryContext || '');
     const systemPrompt = rolePrefix + basePrompt;
 
     const messages = [
@@ -899,13 +853,8 @@ Question: ${question}`;
           if (chunk.text)  yield { token: chunk.text, provider: 'ollama', model: ollamaModel };
           if (chunk.usage) yield { usage: chunk.usage, provider: 'ollama', model: ollamaModel };
         }
-        addCounter('ai_provider_success_total', 1, { provider: 'ollama', flow: 'transcription' });
         return;
       } catch (err) {
-        addCounter('ai_provider_failure_total', 1, {
-          provider: 'ollama', flow: 'transcription',
-          error_class: (err && err.constructor && err.constructor.name) || 'Error',
-        });
         log.warn('Ollama answer streaming failed, falling back to remote', { error: err.message });
       }
     } else if (['openai', 'grok', 'gemini', 'claude'].includes(answerMode)) {
@@ -923,13 +872,8 @@ Question: ${question}`;
           if (chunk.text)  yield { token: chunk.text, provider: answerMode, model };
           if (chunk.usage) yield { usage: chunk.usage, provider: answerMode, model };
         }
-        addCounter('ai_provider_success_total', 1, { provider: answerMode, flow: 'transcription' });
         return;
       } catch (err) {
-        addCounter('ai_provider_failure_total', 1, {
-          provider: answerMode, flow: 'transcription',
-          error_class: (err && err.constructor && err.constructor.name) || 'Error',
-        });
         _providerLogLevel(err) === 'error'
           ? log.error(`${answerMode} answer streaming failed, falling back`, err)
           : log.warn(`${answerMode} answer streaming failed, falling back`, { error: err.message, status: err?.status });
@@ -943,7 +887,3 @@ Question: ${question}`;
 }
 
 export default new AIService();
-
-// Named export so telemetry consumers (dataHandler / image-processing) can
-// price token usage without duplicating the table.
-export const aiCostUSD = _costFor;

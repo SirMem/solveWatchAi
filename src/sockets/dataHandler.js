@@ -17,12 +17,35 @@ import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import logger from '../utils/logger.js';
 import { logEvent } from '../utils/telemetry.js';
-import { recordHistogram, addCounter } from '../utils/telemetry.js';
-import aiService, { aiCostUSD } from '../services/ai.service.js';
+import aiService from '../services/ai.service.js';
 import imageProcessingService from '../services/image-processing.service.js';
 import InterviewTranscriptBuffer from './InterviewTranscriptBuffer.js';
 
 const log = logger('DataHandler');
+
+// Fast-path words — definite question/imperative, skip Ollama gate entirely
+const QUESTION_FIRST_WORDS = new Set([
+  // WH- questions
+  'what', 'how', 'why', 'when', 'where', 'who', 'which', 'whose', 'whom',
+  // Auxiliary question openers
+  'can', 'could', 'would', 'should', 'is', 'are', 'was', 'were',
+  'do', 'does', 'did', 'will', 'have', 'has', 'had',
+  // Imperative — direct task/question verbs common in interviews
+  'tell', 'explain', 'describe', 'implement', 'write', 'code', 'solve',
+  'build', 'design', 'define', 'compare', 'differentiate', 'discuss',
+  'walk', 'show', 'demonstrate', 'list', 'name', 'find', 'calculate',
+  'analyze', 'optimize', 'refactor', 'debug', 'fix', 'create', 'develop',
+  'think', 'suppose', 'imagine', 'assume',
+]);
+
+// Returns true when text needs Ollama to decide — definite questions skip it
+function isAmbiguous(text) {
+  const t = text.trim();
+  if (t.endsWith('?')) return false;
+  const first = t.toLowerCase().split(/\s+/)[0];
+  if (QUESTION_FIRST_WORDS.has(first)) return false;
+  return true;
+}
 
 // Constants
 const VALID_PROMPT_TYPES = ['debug', 'theory', 'coding'];
@@ -44,8 +67,7 @@ class DataHandler extends EventEmitter {
     this.pendingPrompts = new Map();
     this.transcriptBuffer = new InterviewTranscriptBuffer();
     this.transcriptBuffer.setSummarizeFn(
-      (q, a) => aiService.summarizeQAPair(q, a),
-      (entries) => aiService.summarizeMerge(entries),
+      (text) => aiService.summarizeQuestion(text),
     );
     this._cleanupTimer = null;
     this.setupNamespace();
@@ -97,6 +119,16 @@ class DataHandler extends EventEmitter {
     socket.on('use_prompt', (data) => this.handleUsePrompt(socket, data));
     socket.on('toggle_listen_mode', (data) => this.handleToggleListenMode(socket, data));
     socket.on('listen_state_update', (data) => this.namespace.emit('listen_state_changed', { listening: !!data.listening }));
+    socket.on('deepgram_ready', (data) => {
+      const payload = {
+        filter_active:  data?.filter_active !== false,
+        low_confidence: data?.low_confidence === true,
+      };
+      this.namespace.emit('deepgram_ready', payload);
+      if (payload.low_confidence) {
+        log.warn('Deepgram enrollment low confidence — re-enrollment recommended');
+      }
+    });
     socket.on('stt_partial', (data) => this.handleSttPartial(data));
     socket.on('stt_final',   (data) => this.handleSttFinal(socket, data));
     socket.on('enroll_voice',              () => this.handleEnrollVoice());
@@ -461,17 +493,6 @@ class DataHandler extends EventEmitter {
       if (!token) continue;
       if (firstTokenAt === null) {
         firstTokenAt = performance.now();
-        recordHistogram('ai_ttft_ms', firstTokenAt - startedAt, {
-          provider: providerInfo?.provider || 'unknown',
-          model:    providerInfo?.model    || 'unknown',
-          flow:     'transcription',
-        });
-        if (silenceStartedAtSec) {
-          // silence_started_at comes from Python as a unix-time seconds float.
-          // Compose end-to-end with wall-clock so the units match.
-          recordHistogram('end_to_end_question_ms',
-            (Date.now() / 1000 - silenceStartedAtSec) * 1000.0);
-        }
       }
       if (!questionExtracted) {
         buffer += token;
@@ -479,12 +500,6 @@ class DataHandler extends EventEmitter {
         const match = buffer.match(/^Q:\s*(.+?)\n+A:\s*/s);
         if (match) {
           questionExtracted = true;
-          // How long did the user see raw transcript before the AI-cleaned
-          // question appeared in the Q&A card? = total time the "Q: …" prefix
-          // needed to finish streaming.
-          recordHistogram('question_extraction_ms', performance.now() - startedAt, {
-            provider: providerInfo?.provider || 'unknown',
-          });
           this.namespace.emit('question_text_updated', { questionId, questionText: match[1].trim() });
           const answerStart = buffer.slice(match[0].length);
           if (answerStart) {
@@ -504,32 +519,6 @@ class DataHandler extends EventEmitter {
     }
 
     const totalMs = performance.now() - startedAt;
-    recordHistogram('ai_total_ms', totalMs, {
-      provider: providerInfo?.provider || 'unknown',
-      model:    providerInfo?.model    || 'unknown',
-      flow:     'transcription',
-    });
-
-    // ── AI observability — tokens + cost ──
-    let inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheCreationTokens = 0, costUsd = 0;
-    if (usage && providerInfo) {
-      inputTokens         = usage.input_tokens  || 0;
-      outputTokens        = usage.output_tokens || 0;
-      cacheReadTokens     = usage.cache_read_input_tokens     || 0;
-      cacheCreationTokens = usage.cache_creation_input_tokens || 0;
-      // For Anthropic, cache_read_input_tokens are billed at ~10% of input cost;
-      // cache_creation_input_tokens are billed at ~125% of input cost. Total
-      // input billed = input_tokens (already excludes cached) + creation cost
-      // adjustment. For simplicity we price input_tokens at the full rate and
-      // surface cache visibility as separate metrics; close enough for trending.
-      costUsd      = aiCostUSD(providerInfo.model, inputTokens, outputTokens);
-      const labels = { provider: providerInfo.provider, model: providerInfo.model || 'unknown', flow: 'transcription' };
-      addCounter('ai_input_tokens_total',  inputTokens,  labels);
-      addCounter('ai_output_tokens_total', outputTokens, labels);
-      addCounter('ai_cost_usd_total',      costUsd,      labels);
-      if (cacheReadTokens)     addCounter('ai_cache_read_tokens_total',     cacheReadTokens,     labels);
-      if (cacheCreationTokens) addCounter('ai_cache_creation_tokens_total', cacheCreationTokens, labels);
-    }
 
     return {
       answerText,
@@ -538,10 +527,6 @@ class DataHandler extends EventEmitter {
         ai_total_ms: totalMs,
       },
       providerInfo: providerInfo || { provider: 'unknown', model: '' },
-      tokens: {
-        input: inputTokens, output: outputTokens, cost_usd: costUsd,
-        cache_read: cacheReadTokens, cache_creation: cacheCreationTokens,
-      },
     };
   }
 
@@ -551,20 +536,20 @@ class DataHandler extends EventEmitter {
     const { text, uid, silence_started_at, timestamp } = data || {};
     if (!text || !text.trim()) return;
 
-    // Python→Node socket RTT. `timestamp` is Python's time.time() at emit; Node
-    // reads Date.now()/1000 on receive. Non-negative clamp in case the two
-    // clocks drift slightly (both services live on the same box so drift is
-    // normally < 1 ms, but the clamp is cheap insurance).
-    if (typeof timestamp === 'number') {
-      const rttMs = Math.max(0, (Date.now() / 1000 - timestamp) * 1000.0);
-      recordHistogram('stt_socket_rtt_ms', rttMs);
-    }
-
     const questionId        = `q-${Date.now()}`;
     const transcriptContext = this.transcriptBuffer.getTranscriptContext();
     const memoryContext     = this.transcriptBuffer.getMemoryContext();
     this.transcriptBuffer.addUtterance(text);
 
+    if (isAmbiguous(text)) {
+      const isQ = await aiService.isQuestionByOllama(text);
+      if (!isQ) {
+        log.info('stt_final discarded by Ollama gate', { uid, textLength: text.length, text: text.slice(0, 80) });
+        return;
+      }
+    }
+
+    this.transcriptBuffer.addQuestion(text);
     log.info('Processing stt_final as interview question', { questionId, uid, textLength: text.length });
 
     this.namespace.emit('interviewer_question', { questionId, questionText: text });
@@ -575,27 +560,18 @@ class DataHandler extends EventEmitter {
         text, questionId, transcriptContext, memoryContext,
         typeof silence_started_at === 'number' ? silence_started_at : null,
       );
-      const { answerText, stageLatencies, providerInfo, tokens } = result;
+      const { answerText, stageLatencies, providerInfo } = result;
       this.namespace.emit('question_answer_complete', { questionId, response: answerText });
-      log.info('stt_final question answered', { questionId, responseLength: answerText.length });
-
-      // One log event per answered question. Fields kept intentionally lean so
-      // the "Q/A log" dashboard panels stay readable. End-to-end latency is
-      // the user-visible one — ai_ttft / token counts are already in metrics.
       const latencyMs = (typeof silence_started_at === 'number')
         ? Math.max(0, Date.now() / 1000 - silence_started_at) * 1000.0
         : stageLatencies.ai_total_ms;
       logEvent('question_answered', 'INFO', {
-        flow: 'transcription',
-        question: text,
-        answer:   answerText,
-        provider: providerInfo.provider,
-        model:    providerInfo.model,
+        flow:       'transcription',
+        provider:   providerInfo.provider,
+        model:      providerInfo.model,
         latency_ms: Math.round(latencyMs || 0),
-        cost_usd:   tokens.cost_usd,
       });
 
-      if (text && answerText) this.transcriptBuffer.addQAPair(text, answerText);
     } catch (err) {
       log.error('Error answering stt_final question', { questionId, error: err.message });
       this.namespace.emit('question_answer_complete', { questionId, response: 'Error generating answer.' });
@@ -692,18 +668,21 @@ class DataHandler extends EventEmitter {
   async handleToggleListenMode(socket, data) {
     const { enabled } = data || {};
     try {
-      await fetch('http://localhost:8000/always-on-mode', {
+      const r = await fetch('http://localhost:8000/always-on-mode', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ enabled: !!enabled }),
       });
+      const body = await r.json().catch(() => ({}));
       log.info('Listen mode toggled', { enabled });
       logEvent(enabled ? 'listen_started' : 'listen_stopped', 'INFO', { module: 'DataHandler' });
-      this.namespace.emit('listen_state_changed', { listening: !!enabled });
+      // When Deepgram is active and starting, signal initializing so HUD shows yellow.
+      // deepgram_ready event (from Python socket) will complete the transition to green.
+      const initializing = !!enabled && !!(body.deepgram);
+      this.namespace.emit('listen_state_changed', { listening: !!enabled, initializing });
     } catch (err) {
       log.warn('Could not reach Python transcriber to toggle listen mode', { error: err.message });
-      // Revert button state on failure
-      this.namespace.emit('listen_state_changed', { listening: !enabled });
+      this.namespace.emit('listen_state_changed', { listening: !enabled, initializing: false });
     }
   }
 

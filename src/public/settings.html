@@ -361,7 +361,6 @@
       <a href="#sec-role">🎯 Role</a>
       <a href="#sec-screenshots">📸 Screenshots</a>
       <a href="#sec-stt">🎙️ STT</a>
-      <a href="#sec-speaker" id="navSpeakerId">👤 Speaker ID</a>
       <a href="#sec-hud">🖥️ HUD</a>
     </nav>
 
@@ -499,28 +498,11 @@
     <div class="sec-body">
       <div class="field">
         <label>STT Mode</label>
-        <div id="platformBadge" style="display:none;margin-bottom:8px;font-size:11px;color:var(--muted);background:var(--surface3);border:1px solid var(--border);border-radius:6px;padding:5px 10px;width:fit-content"></div>
         <div class="stt-tabs">
-          <button class="stt-tab active" id="tabSttLocal">🖥 Local Whisper</button>
-          <button class="stt-tab" id="tabSttApi">☁️ OpenAI Whisper API</button>
+          <button class="stt-tab active" id="tabSttApi">☁️ OpenAI Whisper API</button>
           <button class="stt-tab" id="tabSttDeepgram">🎙 Deepgram Cloud</button>
         </div>
-        <div id="sttLocalPanel" style="margin-top:10px">
-          <select id="sttLocalModel">
-            <option value="tiny">tiny — fastest, lowest accuracy</option>
-            <option value="base">base — fast, decent accuracy</option>
-            <option value="small" selected>small — balanced (recommended)</option>
-            <option value="medium">medium — slower, better accuracy</option>
-            <option value="large">large — slowest, best accuracy</option>
-          </select>
-          <span id="sttLocalHint" class="hint" style="margin-top:6px;display:block">On-device Whisper — detecting your platform…</span>
-          <div id="whisperDownloadPanel" style="display:none;margin-top:12px;padding:12px;background:var(--surface3);border:1px solid var(--border);border-radius:var(--r-sm)">
-            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:8px">Model Download Status</div>
-            <div id="whisperModelList" style="display:flex;flex-direction:column;gap:6px"></div>
-            <div id="whisperDownloadMsg" style="display:none;margin-top:8px;font-size:12px;color:var(--green)"></div>
-          </div>
-        </div>
-        <div id="sttApiPanel" style="display:none;margin-top:10px">
+        <div id="sttApiPanel" style="margin-top:10px">
           <select id="sttApiModel"><option value="whisper-1">whisper-1 (OpenAI API)</option></select>
           <div id="sttApiKeyWarn" class="banner banner-warn" style="display:none;margin-top:8px">
             <span class="banner-icon">⚠️</span><span>OpenAI API key not configured. Add it in Providers above.</span>
@@ -563,10 +545,11 @@
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               <span id="deepgramEnrollStatus" style="font-size:12px;color:var(--muted)">Checking…</span>
               <button class="btn btn-secondary btn-sm" id="btnEnrollDeepgramVoice" onclick="startDeepgramEnrollment()">🎤 Enroll My Voice</button>
+              <button class="btn btn-ghost btn-sm" id="btnPlayEnrolledVoice" onclick="playEnrolledVoice()" style="display:none" title="Play back your recorded enrollment audio">▶ Play</button>
               <button class="btn btn-ghost btn-sm" id="btnClearDeepgramEnroll" onclick="clearDeepgramEnrollment()" style="display:none">Clear</button>
             </div>
             <div id="deepgramEnrollProgress" style="display:none;margin-top:10px">
-              <div style="font-size:12px;color:var(--yellow);margin-bottom:6px">🔴 Recording — <span id="deepgramEnrollCountdown">12</span>s remaining</div>
+              <div style="font-size:12px;color:var(--yellow);margin-bottom:6px">🔴 Recording — <span id="deepgramEnrollCountdown">5</span>s remaining</div>
               <div style="height:4px;background:rgba(255,255,255,0.08);border-radius:3px;overflow:hidden">
                 <div id="deepgramEnrollBar" style="height:100%;width:0%;background:var(--yellow);border-radius:3px"></div>
               </div>
@@ -577,82 +560,7 @@
     </div>
   </div>
 
-  <!-- Speaker ID -->
-  <div class="section" id="sec-speaker">
-    <div class="section-header">
-      <div class="sh-left">
-        <div class="sec-icon">👤</div>
-        <div>
-          <div class="sec-title">Speaker Identification</div>
-          <div class="sec-desc">Filter your voice so only the interviewer triggers answers</div>
-        </div>
-      </div>
-      <div class="sec-actions">
-        <span class="save-status" id="saveStatus-speaker"></span>
-        <button class="btn btn-ghost btn-sm" onclick="reloadSection()">↻</button>
-        <button class="btn btn-primary btn-sm" id="saveBtn-speaker" onclick="saveSectionSettings('speaker')">Save</button>
-      </div>
-    </div>
-    <div class="sec-body">
-      <div class="field" style="flex-direction:row;align-items:center;gap:14px">
-        <label class="toggle">
-          <input type="checkbox" id="speakerIdEnabled">
-          <span class="toggle-track"></span>
-        </label>
-        <div>
-          <div style="font-size:13px;font-weight:600">Enable Speaker Identification</div>
-          <div class="hint" style="margin-top:2px">SpeechBrain ECAPA-TDNN — runs locally, no token required. Filters your voice so only the interviewer's questions trigger AI answers.</div>
-        </div>
-      </div>
-      <div id="speakerIdPanel" style="display:none">
-        <div class="field">
-          <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;padding:12px;background:var(--surface3);border:1px solid var(--border);border-radius:var(--r-sm)">
-            <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted)">Setup</div>
-            <div style="font-size:12px;color:var(--text2);line-height:1.7">
-              On first load, the model (~22 MB) downloads automatically and runs on the best available device (Apple GPU / CUDA / CPU).
-              Then click <strong>Enroll My Voice</strong> below to record a 30-second sample.
-            </div>
-          </div>
-          <div class="key-row">
-            <button class="btn btn-secondary btn-sm" id="btnLoadSpeakerId">Load Model</button>
-          </div>
-          <div id="speakerIdLoadStatus" style="font-size:12px;margin-top:6px;color:var(--muted)"></div>
-        </div>
-        <div class="field">
-          <label>Similarity Threshold <span class="hint" style="display:inline;margin-left:6px">Higher = stricter. Default: 0.70</span></label>
-          <input type="number" id="speakerThreshold" min="0.50" max="0.95" step="0.01" value="0.70" style="width:90px">
-        </div>
-        <div id="speakerIdLoading" style="display:none">
-          <div class="banner banner-info"><span class="banner-icon">⏳</span><span id="speakerIdLoadingText">Downloading…</span></div>
-        </div>
-        <div id="speakerIdError" style="display:none">
-          <div class="banner banner-warn"><span class="banner-icon">⚠️</span><span id="speakerIdErrorText"></span></div>
-        </div>
-        <div id="enrollScript" style="display:none;margin-top:10px;padding:14px;background:rgba(255,255,255,0.03);border:1px solid var(--border2);border-radius:var(--r-sm);font-size:13px;line-height:1.8;color:var(--text2)">
-          <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);margin-bottom:8px">📖 Read aloud when recording starts</div>
-          I'm a software engineer with experience building scalable backend systems. I've worked extensively with REST APIs, microservices, and distributed databases. In my current role, I focus on system design and performance optimization. I enjoy breaking down complex technical problems into simple, elegant solutions.
-          <br><br>
-          Recently I've been exploring cloud infrastructure using AWS and containerized deployments with Docker and Kubernetes. I'm comfortable with multiple programming languages and believe that choosing the right tool for the job is just as important as writing clean code.
-        </div>
-        <div id="enrollPanel" style="display:none;margin-top:12px">
-          <div id="enrollProgress" style="display:none;margin-bottom:10px">
-            <div style="font-size:12px;color:var(--yellow);margin-bottom:6px">🔴 Recording… <span id="enrollCountdown">30</span>s remaining</div>
-            <div style="height:4px;background:rgba(255,255,255,0.08);border-radius:3px;overflow:hidden">
-              <div id="enrollBar" style="height:100%;width:0%;background:var(--yellow);border-radius:3px;transition:width 1s linear"></div>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-            <button class="btn btn-secondary" id="btnEnrollVoice">🎤 Enroll My Voice</button>
-            <span id="enrollStatus" style="font-size:12px;color:var(--muted)">Not enrolled</span>
-          </div>
-        </div>
-
-      </div>
-    </div>
-  </div>
-
-  <!-- Telemetry / Logs -->
-  <div class="section" id="sec-telemetry">
+  <div class="section" id="sec-telemetry" style="display:none">
     <div class="section-header">
       <div class="sh-left">
         <div class="sec-icon">📊</div>
@@ -863,7 +771,6 @@ function setSectionStatus(id, msg, type) {
 
 // ── State ──────────────────────────────────────────────────────────────────
 let providers=[], modelCache={}, currentPromptType='interview-answer';
-let _sidLoading=false;
 
 const PROV_META = {
   openai: { label:'OpenAI',        ph:'sk-…',     color:'#10a37f', bg:'rgba(16,163,127,0.15)',  char:'O' },
@@ -883,20 +790,17 @@ async function loadConfig() {
 
     providers = (data.providers||[]).map(p=>({...p,newKey:''}));
 
-    const sttVal = data.stt_model || 'small';
     if (data.deepgram_enabled) {
       setTabActive('tabSttDeepgram');
-    } else if (sttVal === 'whisper-1') {
-      setTabActive('tabSttApi');
     } else {
-      setTabActive('tabSttLocal');
-      const s=document.getElementById('sttLocalModel');
-      if([...s.options].some(o=>o.value===sttVal)) s.value=sttVal;
+      setTabActive('tabSttApi');
     }
 
     // Deepgram fields
     const dgModel=document.getElementById('deepgramModel');
     if([...dgModel.options].some(o=>o.value===data.deepgram_model)) dgModel.value=data.deepgram_model||'nova-2';
+    document.getElementById('deepgramApiKey').value = data.deepgram_api_key_value || (data.deepgram_api_key_set ? '***' : '');
+    if (data.deepgram_enroll_seconds) _DG_ENROLL_SECONDS = data.deepgram_enroll_seconds;
     loadDeepgramEnrollStatus();
 
     const op = data.hud_opacity ?? 0;
@@ -908,11 +812,6 @@ async function loadConfig() {
     document.getElementById('screenshotWarn').style.display = sp ? 'none' : 'flex';
 
     document.getElementById('interviewRole').value = data.interview_role||'';
-
-    const sidOn = !!(data.speaker_id_enabled);
-    document.getElementById('speakerIdEnabled').checked = sidOn;
-    updateSpeakerIdPanel();
-    document.getElementById('speakerThreshold').value = data.speaker_id_threshold??0.70;
 
     renderProviders(); updateFallbackChain();
     for (const p of providers) { if (p.hasKey) loadModelsForProvider(p.id); }
@@ -952,7 +851,8 @@ function renderProviders() {
       : `<div class="key-row">
            <div class="key-wrap">
              <input type="password" class="prov-key-input" autocomplete="off" data-idx="${idx}"
-               placeholder="${p.hasKey?'•••  leave blank to keep existing key':m.ph}">
+               value="${p.keyValue||''}"
+               placeholder="${p.hasKey?'leave blank to keep existing key':m.ph}">
              <button class="key-toggle" data-idx="${idx}">Show</button>
            </div>
            <button class="btn btn-ghost btn-sm test-btn" data-idx="${idx}">Test</button>
@@ -1063,93 +963,13 @@ async function loadModelsForProvider(id, force=false) {
   } catch {}
 }
 
-// ── Platform detection & STT backend ──────────────────────────────────────
-let _platformInfo = null;
-
-async function loadPlatformInfo() {
-  try {
-    const r = await fetch('/api/config/platform');
-    const d = await r.json();
-    if (!d.success) return;
-    _platformInfo = d;
-
-    const badge = document.getElementById('platformBadge');
-    const isApple = d.isAppleSilicon;
-    const osLabel = d.platform === 'win32' ? 'Windows' : d.platform === 'darwin' ? 'macOS' : 'Linux';
-    badge.textContent = `${osLabel} · ${d.arch} · Backend: ${isApple ? 'MLX (Apple Silicon GPU)' : 'openai-whisper (CPU)'}`;
-    badge.style.display = 'block';
-
-    const localTab = document.getElementById('tabSttLocal');
-    const localHint = document.getElementById('sttLocalHint');
-
-    if (isApple) {
-      localTab.textContent = '🖥 Local Whisper (MLX)';
-      localHint.textContent = 'On-device via Apple MLX — uses your M-chip GPU. Free, no internet.';
-      document.getElementById('whisperDownloadPanel').style.display = 'none';
-    } else {
-      localTab.textContent = '🖥 Local Whisper (CPU)';
-      localHint.textContent = 'On-device via openai-whisper — runs on CPU (or CUDA GPU on Windows). Free, no internet after download.';
-      loadWhisperModelStatus();
-    }
-  } catch (e) { console.warn('platform fetch failed', e); }
-}
-
-async function loadWhisperModelStatus() {
-  try {
-    const r = await fetch('/api/config/whisper-models');
-    const d = await r.json();
-    if (!d.success) return;
-
-    const panel = document.getElementById('whisperDownloadPanel');
-    const list = document.getElementById('whisperModelList');
-    panel.style.display = 'block';
-    list.innerHTML = '';
-
-    (d.models || []).forEach(m => {
-      const row = document.createElement('div');
-      row.style.cssText = 'display:flex;align-items:center;gap:10px;font-size:12px';
-      const dot = m.downloaded === true ? '🟢' : m.downloaded === false ? '⬜' : '❓';
-      const status = m.downloaded === true ? '<span style="color:var(--green)">Downloaded</span>' : m.downloaded === false ? '<span style="color:var(--muted)">Not downloaded</span>' : '<span style="color:var(--muted)">Unknown</span>';
-      const dlBtn = m.downloaded === false
-        ? `<button onclick="downloadModel('${m.name}')" style="font-size:11px;padding:2px 8px;background:var(--purple-dim);border:1px solid var(--border2);border-radius:4px;color:var(--purple-l);cursor:pointer">Download ${m.sizeLabel}</button>`
-        : '';
-      row.innerHTML = `<span>${dot}</span><span style="width:60px;font-weight:600">${m.name}</span><span style="color:var(--muted);width:55px">${m.sizeLabel}</span>${status}${dlBtn ? '<span style="flex:1"></span>'+dlBtn : ''}`;
-      list.appendChild(row);
-    });
-
-    if (d.transcriber_offline) {
-      const note = document.createElement('div');
-      note.style.cssText = 'font-size:11px;color:var(--muted);margin-top:6px';
-      note.textContent = 'Transcriber offline — start the app to see live download status.';
-      list.appendChild(note);
-    }
-  } catch (e) { console.warn('whisper-models fetch failed', e); }
-}
-
-async function downloadModel(name) {
-  document.getElementById('whisperDownloadMsg').style.display = 'block';
-  document.getElementById('whisperDownloadMsg').textContent = `Downloading ${name}… this may take a few minutes. Check logs/transcriber.log for progress.`;
-  try {
-    await fetch('/api/config/whisper-download', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({model:name}) });
-    setTimeout(loadWhisperModelStatus, 3000);
-  } catch(e) { document.getElementById('whisperDownloadMsg').textContent = 'Failed: ' + e.message; }
-}
-
 // ── STT tabs ───────────────────────────────────────────────────────────────
-const STT_TABS = ['tabSttLocal','tabSttApi','tabSttDeepgram'];
+const STT_TABS = ['tabSttApi','tabSttDeepgram'];
 function setTabActive(id) {
   STT_TABS.forEach(t=>document.getElementById(t).classList.toggle('active',t===id));
-  document.getElementById('sttLocalPanel').style.display   = id==='tabSttLocal'   ? '' : 'none';
   document.getElementById('sttApiPanel').style.display     = id==='tabSttApi'     ? '' : 'none';
   document.getElementById('sttDeepgramPanel').style.display= id==='tabSttDeepgram'? '' : 'none';
   if(id==='tabSttApi') updateSttApiKeyWarn();
-  updateSpeakerIdSectionVisibility(id === 'tabSttDeepgram');
-}
-function updateSpeakerIdSectionVisibility(deepgramActive) {
-  const sec = document.getElementById('sec-speaker');
-  const nav = document.getElementById('navSpeakerId');
-  if (sec) sec.style.display = deepgramActive ? 'none' : '';
-  if (nav) nav.style.display = deepgramActive ? 'none' : '';
 }
 STT_TABS.forEach(id=>{
   document.getElementById(id).addEventListener('click',()=>setTabActive(id));
@@ -1174,12 +994,13 @@ async function testDeepgramKey() {
 }
 
 // ── Deepgram enrollment helpers ───────────────────────────────────────────
-const _DG_ENROLL_SECONDS = 12;
+let _DG_ENROLL_SECONDS = 5;  // updated from backend on loadConfig
 
 async function loadDeepgramEnrollStatus() {
-  const statusEl = document.getElementById('deepgramEnrollStatus');
-  const clrBtn   = document.getElementById('btnClearDeepgramEnroll');
+  const statusEl  = document.getElementById('deepgramEnrollStatus');
+  const clrBtn    = document.getElementById('btnClearDeepgramEnroll');
   const enrollBtn = document.getElementById('btnEnrollDeepgramVoice');
+  const playBtn   = document.getElementById('btnPlayEnrolledVoice');
   try {
     const r = await fetch('/api/config/deepgram-enrollment-status');
     if (!r.ok) throw new Error('offline');
@@ -1187,11 +1008,13 @@ async function loadDeepgramEnrollStatus() {
     if (d.deepgram_enrollment_saved) {
       statusEl.textContent = '● Enrolled'; statusEl.style.color = 'var(--green)';
       clrBtn.style.display = '';
-      if (enrollBtn) { enrollBtn.textContent = '🔄 Re-enroll'; }
+      if (playBtn) playBtn.style.display = '';
+      if (enrollBtn) enrollBtn.textContent = '🔄 Re-enroll';
     } else {
       statusEl.textContent = '○ Not enrolled'; statusEl.style.color = 'var(--muted)';
       clrBtn.style.display = 'none';
-      if (enrollBtn) { enrollBtn.textContent = '🎤 Enroll My Voice'; }
+      if (playBtn) playBtn.style.display = 'none';
+      if (enrollBtn) enrollBtn.textContent = '🎤 Enroll My Voice';
     }
   } catch {
     statusEl.textContent = '○ Not enrolled'; statusEl.style.color = 'var(--muted)';
@@ -1230,9 +1053,30 @@ async function startDeepgramEnrollment() {
     clearInterval(interval);
     const d = await r.json().catch(() => ({}));
     if (r.ok && d.status === 'ok') {
-      statusEl.textContent = '● Enrolled ✓'; statusEl.style.color = 'var(--green)';
-      document.getElementById('btnClearDeepgramEnroll').style.display = '';
-      btn.textContent = '🔄 Re-enroll';
+      // Recording saved — now verify Deepgram can diarize this voice
+      statusEl.textContent = '🔍 Verifying with Deepgram…'; statusEl.style.color = 'var(--yellow)';
+      try {
+        const vr = await fetch('/api/config/validate-deepgram-enrollment', { method: 'POST' });
+        const vd = await vr.json().catch(() => ({}));
+        if (vd.valid) {
+          statusEl.textContent = '● Enrolled ✓ (diarization verified)'; statusEl.style.color = 'var(--green)';
+          document.getElementById('btnClearDeepgramEnroll').style.display = '';
+          document.getElementById('btnPlayEnrolledVoice').style.display = '';
+          btn.textContent = '🔄 Re-enroll';
+        } else {
+          statusEl.textContent = '✗ ' + (vd.message || 'Re-enroll needed — Deepgram could not detect your voice');
+          statusEl.style.color = 'var(--red)';
+          document.getElementById('btnClearDeepgramEnroll').style.display = 'none';
+          document.getElementById('btnPlayEnrolledVoice').style.display = 'none';
+          btn.textContent = '🎤 Enroll My Voice';
+        }
+      } catch (e) {
+        // Validation network error — keep enrollment, warn user
+        statusEl.textContent = '● Enrolled (validation unavailable)'; statusEl.style.color = 'var(--yellow)';
+        document.getElementById('btnClearDeepgramEnroll').style.display = '';
+        document.getElementById('btnPlayEnrolledVoice').style.display = '';
+        btn.textContent = '🔄 Re-enroll';
+      }
     } else {
       statusEl.textContent = '✗ ' + (d.detail || 'Enrollment failed'); statusEl.style.color = 'var(--red)';
     }
@@ -1245,6 +1089,24 @@ async function startDeepgramEnrollment() {
   btn.disabled = false;
 }
 
+async function playEnrolledVoice() {
+  const btn = document.getElementById('btnPlayEnrolledVoice');
+  btn.disabled = true; btn.textContent = '⏳';
+  try {
+    const r = await fetch('/api/config/enrollment-audio');
+    if (!r.ok) throw new Error('No enrollment audio saved');
+    const blob = await r.blob();
+    const url  = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.onended = () => { URL.revokeObjectURL(url); btn.disabled = false; btn.textContent = '▶ Play'; };
+    audio.onerror = () => { URL.revokeObjectURL(url); btn.disabled = false; btn.textContent = '▶ Play'; };
+    await audio.play();
+  } catch (e) {
+    btn.disabled = false; btn.textContent = '▶ Play';
+    alert('Could not play enrollment audio: ' + e.message);
+  }
+}
+
 async function clearDeepgramEnrollment() {
   if (!confirm('Clear saved voice enrollment? The interviewer filter will be disabled until you re-enroll.')) return;
   const statusEl = document.getElementById('deepgramEnrollStatus');
@@ -1253,13 +1115,12 @@ async function clearDeepgramEnrollment() {
     await fetch('/api/config/deepgram-enrollment', {method: 'DELETE'});
     statusEl.textContent = '○ Not enrolled'; statusEl.style.color = 'var(--muted)';
     document.getElementById('btnClearDeepgramEnroll').style.display = 'none';
+    document.getElementById('btnPlayEnrolledVoice').style.display = 'none';
     document.getElementById('btnEnrollDeepgramVoice').textContent = '🎤 Enroll My Voice';
   } catch (e) {
     statusEl.textContent = '✗ ' + e.message; statusEl.style.color = 'var(--red)';
   }
 }
-
-loadPlatformInfo();
 
 // ── HUD opacity ────────────────────────────────────────────────────────────
 document.getElementById('opacitySlider').addEventListener('input',function(){
@@ -1294,240 +1155,13 @@ async function loadPromptPreview(type) {
   catch { ta.value='Failed to load.'; }
 }
 
-// ── Speaker ID ─────────────────────────────────────────────────────────────
-function setSpeakerIdLoadStatus(msg,color) { const el=document.getElementById('speakerIdLoadStatus'); if(el){el.textContent=msg;el.style.color=color||'var(--muted)';} }
-function updateSpeakerIdPanel() { document.getElementById('speakerIdPanel').style.display=document.getElementById('speakerIdEnabled').checked?'':'none'; }
-document.getElementById('speakerIdEnabled').addEventListener('change',updateSpeakerIdPanel);
-document.getElementById('btnLoadSpeakerId').addEventListener('click',()=>{
-  const thr=parseFloat(document.getElementById('speakerThreshold').value)||0.70;
-  socket.emit('load_speaker_id',{threshold:thr});
-});
-socket.on('speaker_id_loading',()=>{
-  _sidLoading=true;
-  document.getElementById('speakerIdLoading').style.display='';
-  document.getElementById('speakerIdError').style.display='none';
-  document.getElementById('enrollPanel').style.display='none';
-  document.getElementById('enrollScript').style.display='';
-  document.getElementById('speakerIdLoadingText').textContent='Loading SpeechBrain ECAPA model…';
-  setSpeakerIdLoadStatus('Loading…','var(--yellow)');
-});
-socket.on('speaker_id_loaded',data=>{
-  _sidLoading=false;
-  document.getElementById('speakerIdLoading').style.display='none';
-  if(data.success){document.getElementById('speakerIdError').style.display='none';showToast('Model ready — click Enroll My Voice','ok');}
-  else{document.getElementById('enrollScript').style.display='none';document.getElementById('speakerIdError').style.display='';document.getElementById('speakerIdErrorText').textContent=`Failed: ${data.error||'unknown'}`;setSpeakerIdLoadStatus('Failed','var(--red)');}
-});
-function applyEnrollmentStatus(data) {
-  if(_sidLoading)return;
-  const ep=document.getElementById('enrollPanel');const es=document.getElementById('enrollScript');const st=document.getElementById('enrollStatus');const btn=document.getElementById('btnEnrollVoice');if(!ep)return;
-  document.getElementById('speakerIdLoading').style.display='none';document.getElementById('speakerIdError').style.display='none';
-  if(data.model_loaded){
-    es.style.display='';ep.style.display='';
-    const dev=data.device?` (device: ${data.device})`:'';
-    setSpeakerIdLoadStatus(`Model ready ✓${dev}`,'var(--green)');
-    if(data.enrolled){st.textContent='Enrolled ✓';st.style.color='var(--green)';btn.textContent='🔄 Re-enroll';btn.disabled=false;}
-    else{st.textContent='Not enrolled — click Enroll to start';st.style.color='var(--muted)';btn.textContent='🎤 Enroll My Voice';btn.disabled=false;}
-  } else {ep.style.display='none';es.style.display='none';setSpeakerIdLoadStatus('Click Load Model to begin','var(--muted)');}
-}
-socket.on('enrollment_status',applyEnrollmentStatus);
-document.getElementById('btnEnrollVoice').addEventListener('click',()=>socket.emit('enroll_voice'));
-let _et=null;
-socket.on('enrollment_started',data=>{
-  const btn=document.getElementById('btnEnrollVoice'); if(!btn)return;
-  btn.disabled=true;btn.textContent='⏺ Recording…';
-  document.getElementById('enrollProgress').style.display='block';
-  document.getElementById('enrollStatus').textContent='Read the script above aloud…';
-  document.getElementById('enrollStatus').style.color='var(--yellow)';
-  const sc=document.getElementById('enrollScript');if(sc){sc.style.borderColor='var(--yellow)';sc.style.background='rgba(245,158,11,0.06)';}
-  const total=data.seconds||30;let rem=total;
-  document.getElementById('enrollCountdown').textContent=rem;
-  const bar=document.getElementById('enrollBar');bar.style.transition='none';bar.style.width='0%';void bar.offsetWidth;bar.style.transition=`width ${total}s linear`;
-  clearInterval(_et);_et=setInterval(()=>{rem--;document.getElementById('enrollCountdown').textContent=Math.max(0,rem);bar.style.width=`${((total-rem)/total)*100}%`;if(rem<=0)clearInterval(_et);},1000);
-});
-socket.on('enrollment_complete',data=>{
-  clearInterval(_et);const btn=document.getElementById('btnEnrollVoice');if(!btn)return;
-  btn.disabled=false;document.getElementById('enrollProgress').style.display='none';
-  const sc=document.getElementById('enrollScript');if(sc){sc.style.borderColor='';sc.style.background='';}
-  if(data.success){btn.textContent='🔄 Re-enroll';document.getElementById('enrollStatus').textContent='✅ Enrolled';document.getElementById('enrollStatus').style.color='var(--green)';}
-  else{btn.textContent='🎤 Enroll My Voice';document.getElementById('enrollStatus').textContent=`Failed: ${data.error||'unknown'}`;document.getElementById('enrollStatus').style.color='var(--red)';}
-});
-
-// ── Telemetry / Logs ─────────────────────────────────────────────────────
-function setTelemetryPanelVisible() {
-  document.getElementById('telemetryPanel').style.display =
-    document.getElementById('telemetryEnabled').checked ? '' : 'none';
-}
-function setTelemetryPill(text, kind /* 'ok'|'warn'|'err'|'off' */) {
-  const el = document.getElementById('telemetryStatusPill'); if (!el) return;
-  const colors = {
-    ok:   { bg: 'rgba(34,197,94,0.18)',  fg: '#86efac' },
-    warn: { bg: 'rgba(245,158,11,0.18)', fg: '#fde68a' },
-    err:  { bg: 'rgba(239,68,68,0.18)',  fg: '#fecaca' },
-    off:  { bg: 'rgba(120,120,120,0.18)', fg: 'var(--muted)' },
-  }[kind] || { bg: 'rgba(120,120,120,0.18)', fg: 'var(--muted)' };
-  el.style.background = colors.bg;
-  el.style.color      = colors.fg;
-  el.textContent      = text;
-}
-function _setDashboardBanner(url) {
-  const banner = document.getElementById('dashboardUrlBanner');
-  const link   = document.getElementById('dashboardUrlLink');
-  if (url) {
-    link.href = url;
-    banner.style.display = 'flex';
-  } else {
-    banner.style.display = 'none';
-  }
-}
-
-function _setLocalLogNotice(show) {
-  const el = document.getElementById('localLogNotice');
-  if (el) el.style.display = show ? '' : 'none';
-}
-
-async function loadTelemetryStatus() {
-  try {
-    const r = await fetch('/api/telemetry/status');
-    const d = await r.json();
-    if (!d.success) return;
-    document.getElementById('telemetryEnabled').checked = !!d.configured;
-    document.getElementById('telemetryEndpoint').value  = d.otlp_endpoint || '';
-    document.getElementById('telemetryServicePrefix').value = d.service_prefix || 'solvewatch';
-    document.getElementById('telemetryInstanceId').value = d.instance_id || '';
-    document.getElementById('telemetryToken').value = d.auth_token_set ? '***' : '';
-    document.getElementById('telemetryHostOwner').value = d.host_owner || '';
-    document.getElementById('grafanaUrl').value     = d.grafana_url || '';
-    document.getElementById('grafanaSaToken').value = d.grafana_sa_token_set ? '***' : '';
-    _setDashboardBanner(d.grafana_dashboard_url || '');
-    _setLocalLogNotice(!d.configured);
-    setTelemetryPanelVisible();
-    if (d.enabled)         setTelemetryPill('connected', 'ok');
-    else if (d.configured) setTelemetryPill('configured (off)', 'warn');
-    else                   setTelemetryPill('disabled', 'off');
-  } catch {}
-}
-document.getElementById('telemetryEnabled').addEventListener('change', setTelemetryPanelVisible);
-document.getElementById('telemetryTokenToggle').addEventListener('click', () => {
-  const inp = document.getElementById('telemetryToken');
-  const isPass = inp.type === 'password';
-  inp.type = isPass ? 'text' : 'password';
-  document.getElementById('telemetryTokenToggle').textContent = isPass ? 'Hide' : 'Show';
-});
-document.getElementById('btnSaveTelemetry').addEventListener('click', async () => {
-  const btn = document.getElementById('btnSaveTelemetry');
-  const out = document.getElementById('telemetryResult');
-  btn.disabled = true; btn.textContent = 'Validating…';
-  out.style.color = 'var(--muted)'; out.textContent = 'Sending probe to OTLP endpoint…';
-  setTelemetryPill('validating…', 'warn');
-  try {
-    const res = await fetch('/api/telemetry/save-and-reload', {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({
-        enabled:        true,
-        otlp_endpoint:  document.getElementById('telemetryEndpoint').value.trim(),
-        instance_id:    document.getElementById('telemetryInstanceId').value.trim(),
-        access_token:   document.getElementById('telemetryToken').value.trim(),
-        service_prefix: document.getElementById('telemetryServicePrefix').value.trim(),
-        host_owner:     document.getElementById('telemetryHostOwner').value.trim(),
-      }),
-    });
-    const d = await res.json();
-    if (d.success && d.enabled) {
-      out.style.color = 'var(--green)';
-      out.textContent = `✓ Connected. Probe HTTP ${d.validation?.status}. Both services are now exporting.`;
-      setTelemetryPill('connected', 'ok');
-      _setLocalLogNotice(false);
-      showToast('Telemetry enabled', 'ok');
-    } else {
-      out.style.color = 'var(--red)';
-      out.textContent = `✗ ${d.error || 'Validation failed'}`;
-      setTelemetryPill('disabled', 'err');
-      // Keep the toggle visually on so the user can fix the token without re-toggling
-    }
-  } catch (e) {
-    out.style.color = 'var(--red)';
-    out.textContent = `✗ ${e.message}`;
-    setTelemetryPill('disabled', 'err');
-  } finally {
-    btn.disabled = false; btn.textContent = 'Validate & Enable';
-  }
-});
-document.getElementById('btnDisableTelemetry').addEventListener('click', async () => {
-  const out = document.getElementById('telemetryResult');
-  out.style.color = 'var(--muted)'; out.textContent = 'Disabling…';
-  try {
-    const res = await fetch('/api/telemetry/save-and-reload', {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({
-        enabled:        false,
-        otlp_endpoint:  document.getElementById('telemetryEndpoint').value.trim(),
-        instance_id:    document.getElementById('telemetryInstanceId').value.trim(),
-        access_token:   document.getElementById('telemetryToken').value.trim(),
-        service_prefix: document.getElementById('telemetryServicePrefix').value.trim(),
-      }),
-    });
-    const d = await res.json();
-    document.getElementById('telemetryEnabled').checked = false;
-    setTelemetryPanelVisible();
-    setTelemetryPill('disabled', 'off');
-    _setLocalLogNotice(true);
-    out.style.color = 'var(--muted)';
-    out.textContent = d.message || 'Telemetry disabled. Events are now written to logs/telemetry_node.jsonl and logs/telemetry_python.jsonl.';
-  } catch (e) {
-    out.style.color = 'var(--red)';
-    out.textContent = `✗ ${e.message}`;
-  }
-});
-// ── Auto-import dashboard to Grafana ─────────────────────────────────────
-document.getElementById('grafanaSaTokenToggle').addEventListener('click', () => {
-  const inp = document.getElementById('grafanaSaToken');
-  const isPass = inp.type === 'password';
-  inp.type = isPass ? 'text' : 'password';
-  document.getElementById('grafanaSaTokenToggle').textContent = isPass ? 'Hide' : 'Show';
-});
-document.getElementById('btnImportDashboard').addEventListener('click', async () => {
-  const btn = document.getElementById('btnImportDashboard');
-  const out = document.getElementById('dashboardImportResult');
-  btn.disabled = true; btn.textContent = 'Importing…';
-  out.style.color = 'var(--muted)'; out.textContent = 'Talking to Grafana…';
-  try {
-    const res = await fetch('/api/telemetry/import-dashboard', {
-      method:  'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({
-        grafana_url: document.getElementById('grafanaUrl').value.trim(),
-        sa_token:    document.getElementById('grafanaSaToken').value.trim(),
-      }),
-    });
-    const d = await res.json();
-    if (d.success) {
-      out.style.color = 'var(--green)';
-      out.innerHTML = `✓ Imported. <a href="${d.url}" target="_blank" style="color:var(--purple-l);text-decoration:underline">Open dashboard ↗</a> &nbsp; (data sources: ${d.datasources.prometheus} + ${d.datasources.loki})`;
-      _setDashboardBanner(d.url);
-      showToast('Dashboard imported', 'ok');
-    } else {
-      out.style.color = 'var(--red)';
-      out.textContent = `✗ ${d.error || 'Import failed'}`;
-    }
-  } catch (e) {
-    out.style.color = 'var(--red)';
-    out.textContent = `✗ ${e.message}`;
-  } finally {
-    btn.disabled = false; btn.textContent = 'Import dashboard to Grafana';
-  }
-});
-
-loadTelemetryStatus();
-
 // ── Save ───────────────────────────────────────────────────────────────────
 function buildPayload() {
-  const activeTab = STT_TABS.find(t=>document.getElementById(t).classList.contains('active')) || 'tabSttLocal';
+  const activeTab = STT_TABS.find(t=>document.getElementById(t).classList.contains('active')) || 'tabSttApi';
   const dgEnabled = activeTab === 'tabSttDeepgram';
   const sttModel = activeTab === 'tabSttApi'
     ? document.getElementById('sttApiModel').value
-    : document.getElementById('sttLocalModel').value;
+    : 'whisper-1';
 
   return {
     providers: providers.map(p=>({id:p.id,key:p.newKey||'',enabled:p.enabled,model:p.model||''})),
@@ -1535,11 +1169,9 @@ function buildPayload() {
     hud_opacity: +document.getElementById('opacitySlider').value,
     screenshots_path: document.getElementById('screenshotsPath').value.trim(),
     interview_role: document.getElementById('interviewRole').value.trim(),
-    speaker_id_threshold: parseFloat(document.getElementById('speakerThreshold').value)||0.70,
-    speaker_id_enabled: document.getElementById('speakerIdEnabled').checked,
-    deepgram_enabled:       dgEnabled,
-    deepgram_api_key:       document.getElementById('deepgramApiKey').value.trim() || '***',
-    deepgram_model:         document.getElementById('deepgramModel').value,
+    deepgram_enabled:   dgEnabled,
+    deepgram_api_key:   document.getElementById('deepgramApiKey').value.trim() || '***',
+    deepgram_model:     document.getElementById('deepgramModel').value,
   };
 }
 async function saveSectionAndReloadStt(id) {

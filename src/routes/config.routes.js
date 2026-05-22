@@ -54,6 +54,35 @@ router.post('/config/enroll-deepgram-voice', async (req, res) => {
   }
 });
 
+// ── Validate Deepgram enrollment via fresh DG session (proxied) ───────
+router.post('/config/validate-deepgram-enrollment', async (req, res) => {
+  try {
+    const r = await fetch('http://localhost:8000/validate-deepgram-enrollment', {
+      method: 'POST',
+      signal: AbortSignal.timeout(25000),
+    });
+    const data = await r.json().catch(() => ({}));
+    return res.status(r.ok ? 200 : r.status).json(data);
+  } catch (e) {
+    return res.status(500).json({ detail: e.message });
+  }
+});
+
+// ── Deepgram enrollment audio playback (proxied) ──────────────────────
+router.get('/config/enrollment-audio', async (req, res) => {
+  try {
+    const r = await fetch('http://localhost:8000/enrollment-audio', {
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!r.ok) return res.status(r.status).json({ error: 'No enrollment audio saved' });
+    const buf = await r.arrayBuffer();
+    res.set('Content-Type', 'audio/wav');
+    return res.send(Buffer.from(buf));
+  } catch (e) {
+    return res.status(503).json({ error: 'transcriber offline' });
+  }
+});
+
 // ── Deepgram enrollment status (proxied) ──────────────────────────────
 router.get('/config/deepgram-enrollment-status', async (req, res) => {
   try {
@@ -80,17 +109,5 @@ router.delete('/config/deepgram-enrollment', async (req, res) => {
     return res.status(503).json({ error: 'transcriber offline' });
   }
 });
-
-// ── Platform info (OS / Whisper backend) ─────────────────────────────
-router.get('/config/platform', (req, res) => configController.getPlatformInfo(req, res));
-
-// ── Whisper model management (local CPU backend) ──────────────────────
-router.get('/config/whisper-models', (req, res) => configController.getWhisperModels(req, res));
-router.post('/config/whisper-download', (req, res) => configController.downloadWhisperModel(req, res));
-
-// ── Telemetry (OTel → Grafana Cloud) ──────────────────────────────────
-router.get('/telemetry/status',           (req, res) => configController.getTelemetryStatus(req, res));
-router.post('/telemetry/save-and-reload', (req, res) => configController.saveAndReloadTelemetry(req, res));
-router.post('/telemetry/import-dashboard', (req, res) => configController.importDashboardToGrafana(req, res));
 
 export default router;
