@@ -533,14 +533,6 @@ class DeepgramListener:
 
                 if speech_final:
                     listener._flush_log()
-                    # Track audio duration + cost for Deepgram nova-2 ($0.0059/min)
-                    try:
-                        duration_s = float(getattr(msg, 'duration', 0) or 0)
-                        if duration_s > 0:
-                            _tel.COUNTER_DEEPGRAM_AUDIO_SECONDS.add(duration_s, _tel.get_host_labels() or None)
-                            _tel.COUNTER_DEEPGRAM_COST_USD.add(duration_s / 60.0 * 0.0059, _tel.get_host_labels() or None)
-                    except Exception:
-                        pass
                     buffered     = listener._last_final_transcript
                     buffered_spk = listener._last_final_speaker
                     listener._last_final_transcript = ''

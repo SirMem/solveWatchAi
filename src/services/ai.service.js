@@ -570,8 +570,6 @@ class AIService {
     for (const providerId of providers) {
       const model =
         providerId === 'ollama'
-          // Pricing table keys ollama as "ollama:*" — prefix the runtime model
-          // name so _priceFor() resolves to $0 for local inference.
           ? `ollama:${this.config?.ollama_model || 'llama3.2:1b'}`
           : (this.config?.models?.[providerId] || '');
       try {
@@ -591,9 +589,7 @@ class AIService {
         this.markProviderAsSuccess(providerId);
         log.info(`Streaming with provider: ${providerId}`);
 
-        // Inner generator yields { text } for content and { usage } once at the end.
-        // Re-yield as the legacy { token, provider, model } shape for content; and
-        // a final { usage, provider, model } for the cost/token telemetry consumers.
+        // Re-yield as { token, provider, model } for content; { usage, provider, model } once at end.
         if (!first.done && first.value) {
           if (first.value.text) yield { token: first.value.text, provider: providerId, model };
           if (first.value.usage) yield { usage: first.value.usage, provider: providerId, model };

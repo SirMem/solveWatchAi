@@ -13,9 +13,16 @@ logger = logging.getLogger("solvewatch")
 class _NoopGauge:
     def set(self, value, attrs=None): pass
 
-GAUGE_LISTENER_ACTIVE        = _NoopGauge()
-GAUGE_WHISPER_MODEL_LOADED   = _NoopGauge()
+class _NoopCounter:
+    def add(self, value, attrs=None): pass
+
+GAUGE_LISTENER_ACTIVE         = _NoopGauge()
+GAUGE_WHISPER_MODEL_LOADED    = _NoopGauge()
 GAUGE_SPEAKER_ID_MODEL_STATUS = _NoopGauge()
+GAUGE_DEEPGRAM_CONNECTED      = _NoopGauge()
+
+COUNTER_DEEPGRAM_EVENTS        = _NoopCounter()
+COUNTER_DEEPGRAM_AUDIO_SECONDS = _NoopCounter()
 
 
 def init_telemetry(cfg): pass
